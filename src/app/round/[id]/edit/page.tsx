@@ -186,6 +186,21 @@ export default function EditRound() {
     <div style={{ minHeight: '100vh', background: 'var(--bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text3)' }}>Cargando…</div>
   )
 
+  // Partida finalizada: no se edita (el administrador debe reabrirla desde la tarjeta).
+  if ((round as any)?.finalized_at) return (
+    <div style={{ minHeight: '100vh', background: 'var(--bg)' }}>
+      <TopBar title="Editar Partida" />
+      <main style={{ maxWidth: 480, margin: '0 auto', padding: '40px 16px', textAlign: 'center' }}>
+        <div style={{ fontFamily: 'var(--display)', fontSize: 18, color: '#1B4332', marginBottom: 10 }}>🔒 Partida finalizada</div>
+        <p style={{ fontSize: 14, color: 'var(--text2)', lineHeight: 1.5, marginBottom: 18 }}>
+          Esta partida ya fue finalizada y no se puede modificar. Si es necesario,
+          el administrador puede reabrirla desde la tarjeta.
+        </p>
+        <Link href={`/round/${id}`} style={{ color: '#1B4332', fontWeight: 600 }}>← Volver a la tarjeta</Link>
+      </main>
+    </div>
+  )
+
   const isDoublesMode = mode === 'combinado_4' || mode === 'matchplay_dobles' || mode === 'mejor_peor_suma' || (mode === 'stroke_grupal' && sideMatch === 'dobles')
 
   return (

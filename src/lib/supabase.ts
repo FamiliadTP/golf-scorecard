@@ -57,6 +57,7 @@ export interface Round {
   competition_name?: string | null
   side_match?: 'none' | 'dobles' | 'singles'
   side_hcp_pct?: number
+  finalized_at?: string | null
   course?: Course
   players?: RoundPlayer[]
 }

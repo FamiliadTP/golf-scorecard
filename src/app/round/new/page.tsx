@@ -297,405 +297,483 @@ export default function NewRound() {
     router.push(`/round/${round.id}`)
   }
 
+  // ── Wizard: pasos en orden, cada uno se valida antes de avanzar ──
+  const STEPS = ['Campo', 'Jugadores', 'Modalidad', 'Handicap', 'Confirmar'] as const
+  const [step, setStep] = useState(0)
+  const categoryCount = PLAYER_CATEGORIES.find(c => c.key === playerCategory)!.count
+  const stepValid: boolean[] = [
+    !!courseId && (!playTwoLoops || !!secondCourseId),
+    players.length > 0 && players.every(p => p.name.trim()) && (mode === 'stroke_grupal' || fixedCount[mode] !== null || players.length === categoryCount),
+    categoryModes.some(m => m.value === mode) &&
+      (mode !== 'stroke_grupal' || ((!grupal || !!competitionName.trim()) && players.length >= minPlayers && players.every(p => p.name.trim()))),
+    teamBalanced,
+    isValid(),
+  ]
+  const stepHint: string[] = [
+    'Selecciona un campo para continuar.',
+    'Escribe el nombre de todos los jugadores.',
+    mode === 'stroke_grupal' && grupal && !competitionName.trim() ? 'Escribe el nombre de la competencia.' : 'Revisa la modalidad elegida.',
+    'Cada equipo debe tener 2 jugadores (usa T1 / T2).',
+    'Revisa los datos antes de iniciar.',
+  ]
+  const canReach = (i: number) => stepValid.slice(0, i).every(Boolean)
+  const goTo = (i: number) => {
+    if (i < 0 || i >= STEPS.length || !canReach(i)) return
+    setStep(i)
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const card: React.CSSProperties = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 20 }
+  const h2: React.CSSProperties = { fontFamily: 'var(--display)', fontSize: 14, letterSpacing: 2, color: 'var(--text3)', marginBottom: 14 }
+  const lbl: React.CSSProperties = { fontSize: 11, color: 'var(--text3)', letterSpacing: 1, display: 'block', marginBottom: 6 }
+  const modeInfo = MODES.find(m => m.value === mode)
+  const pctTxt = (n: number) => n === 0 ? 'Sin HCP' : `${n}%`
+
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg)' }}>
       <TopBar title="Nueva Partida" />
 
-      <main style={{ maxWidth: 640, margin: '0 auto', padding: '24px 16px', display: 'flex', flexDirection: 'column', gap: 20 }}>
-
-        {/* 1. CAMPO */}
-        <section style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 20 }}>
-          <h2 style={{ fontFamily: 'var(--display)', fontSize: 14, letterSpacing: 2, color: 'var(--text3)', marginBottom: 14 }}>CAMPO</h2>
-          {courses.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: 20, color: 'var(--text3)' }}>
-              <p>No hay campos guardados.</p>
-              <Link href="/course/new" style={{ color: '#1B4332', fontWeight: 600 }}>Crear campo →</Link>
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div>
-                <label style={{ fontSize: 11, color: 'var(--text3)', letterSpacing: 1, display: 'block', marginBottom: 6 }}>CAMPO</label>
-                <select value={courseId} onChange={e => { setCourseId(e.target.value); const c = courses.find(c => c.id === e.target.value); if (c) setHolesPlayed((c as any).holes_count || 18) }} style={{ ...inp, color: '#22301F' }}>
-                  <option value="" disabled style={{ background: '#EDEAD8', color: '#8B9285' }}>Selecciona un campo…</option>
-                  {courses.map(c => <option key={c.id} value={c.id} style={{ background: '#EDEAD8', color: '#22301F' }}>{courseLabel(c)}</option>)}
-                </select>
+      {/* Indicador de pasos */}
+      <div style={{ position: 'sticky', top: 0, zIndex: 20, background: 'var(--bg)', borderBottom: '1px solid var(--border)', padding: '12px 16px' }}>
+        <div style={{ maxWidth: 640, margin: '0 auto', display: 'flex', alignItems: 'flex-start' }}>
+          {STEPS.map((s, i) => {
+            const done = i < step
+            const active = i === step
+            const reachable = canReach(i)
+            return (
+              <div key={s} style={{ display: 'flex', alignItems: 'flex-start', flex: i < STEPS.length - 1 ? 1 : 'none' }}>
+                <button onClick={() => goTo(i)} disabled={!reachable} style={{
+                  display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, background: 'transparent', border: 'none',
+                  cursor: reachable ? 'pointer' : 'default', padding: 0, minWidth: 54
+                }}>
+                  <span style={{
+                    width: 28, height: 28, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    fontSize: 12, fontWeight: 700,
+                    background: active ? '#1B4332' : done ? 'rgba(27,67,50,0.15)' : 'transparent',
+                    color: active ? '#F7F5EF' : done ? '#1B4332' : 'var(--text3)',
+                    border: active || done ? '1px solid #1B4332' : '1px solid var(--border2)',
+                  }}>{done ? '✓' : i + 1}</span>
+                  <span style={{ fontSize: 11, fontWeight: active ? 700 : 500, color: active ? '#1B4332' : 'var(--text3)' }}>{s}</span>
+                </button>
+                {i < STEPS.length - 1 && (
+                  <div style={{ flex: 1, height: 1, marginTop: 14, background: i < step ? '#1B4332' : 'var(--border2)' }} />
+                )}
               </div>
+            )
+          })}
+        </div>
+      </div>
 
-              {isNineType && (
-                <div>
-                  <label style={{ fontSize: 11, color: 'var(--text3)', letterSpacing: 1, display: 'block', marginBottom: 6 }}>VUELTAS</label>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    {[
-                      { two: false, label: '1 vuelta (9)' },
-                      { two: true, label: '2 vueltas (18)' },
-                    ].map(o => (
-                      <button key={o.label} onClick={() => setPlayTwoLoops(o.two)} style={{
-                        padding: '8px 18px', borderRadius: 8, border: '1px solid var(--border)',
-                        background: playTwoLoops === o.two ? '#1B4332' : 'transparent',
-                        color: playTwoLoops === o.two ? '#F1EEE4' : 'var(--text3)',
-                        fontWeight: 600, fontSize: 14, cursor: 'pointer'
-                      }}>{o.label}</button>
-                    ))}
-                  </div>
-                </div>
-              )}
+      <main style={{ maxWidth: 640, margin: '0 auto', padding: '20px 16px 110px', display: 'flex', flexDirection: 'column', gap: 20 }}>
 
-              {isNineType && playTwoLoops && (
+        {/* PASO 1 · CAMPO */}
+        {step === 0 && (
+          <section style={card}>
+            <h2 style={h2}>1 · CAMPO</h2>
+            {courses.length === 0 ? (
+              <div style={{ textAlign: 'center', padding: 20, color: 'var(--text3)' }}>
+                <p>No hay campos guardados.</p>
+                <Link href="/course/new" style={{ color: '#1B4332', fontWeight: 600 }}>Crear campo →</Link>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <div>
-                  <label style={{ fontSize: 11, color: 'var(--text3)', letterSpacing: 1, display: 'block', marginBottom: 6 }}>SEGUNDA VUELTA</label>
-                  <select value={secondCourseId} onChange={e => setSecondCourseId(e.target.value)} style={{ ...inp, color: '#22301F' }}>
-                    {nineCourses.map(c => <option key={c.id} value={c.id} style={{ background: '#EDEAD8', color: '#22301F' }}>{courseLabel(c)}</option>)}
+                  <label style={lbl}>CAMPO</label>
+                  <select value={courseId} onChange={e => { setCourseId(e.target.value); const c = courses.find(c => c.id === e.target.value); if (c) setHolesPlayed((c as any).holes_count || 18) }} style={{ ...inp, color: '#22301F' }}>
+                    <option value="" disabled style={{ background: '#EDEAD8', color: '#8B9285' }}>Selecciona un campo…</option>
+                    {courses.map(c => <option key={c.id} value={c.id} style={{ background: '#EDEAD8', color: '#22301F' }}>{courseLabel(c)}</option>)}
                   </select>
-                  <p style={{ fontSize: 12, color: 'var(--text3)', marginTop: 6, lineHeight: 1.4 }}>
-                    1ª vuelta = ventajas impares · 2ª vuelta = ventajas pares. Puedes repetir la
-                    misma vuelta dos veces.
-                  </p>
                 </div>
-              )}
 
-              <div style={{ display: 'flex', gap: 10 }}>
-                {!isNineType && (
-                  <div style={{ flex: 1 }}>
-                    <label style={{ fontSize: 11, color: 'var(--text3)', letterSpacing: 1, display: 'block', marginBottom: 6 }}>HOYOS</label>
+                {isNineType && (
+                  <div>
+                    <label style={lbl}>VUELTAS</label>
                     <div style={{ display: 'flex', gap: 8 }}>
-                      {[9, 18].map(n => (
-                        <button key={n} onClick={() => setHolesPlayed(n)} style={{
-                          padding: '8px 20px', borderRadius: 8, border: '1px solid var(--border)',
-                          background: holesPlayed === n ? '#1B4332' : 'transparent',
-                          color: holesPlayed === n ? '#F1EEE4' : 'var(--text3)',
+                      {[{ two: false, label: '1 vuelta (9)' }, { two: true, label: '2 vueltas (18)' }].map(o => (
+                        <button key={o.label} onClick={() => setPlayTwoLoops(o.two)} style={{
+                          padding: '8px 18px', borderRadius: 8, border: '1px solid var(--border)',
+                          background: playTwoLoops === o.two ? '#1B4332' : 'transparent',
+                          color: playTwoLoops === o.two ? '#F1EEE4' : 'var(--text3)',
                           fontWeight: 600, fontSize: 14, cursor: 'pointer'
-                        }}>{n}</button>
+                        }}>{o.label}</button>
                       ))}
                     </div>
                   </div>
                 )}
-                <div style={{ flex: 1 }}>
-                  <label style={{ fontSize: 11, color: 'var(--text3)', letterSpacing: 1, display: 'block', marginBottom: 6 }}>FECHA</label>
-                  <input type="date" value={date} onChange={e => setDate(e.target.value)} style={inp} />
-                </div>
-              </div>
 
-              <div>
-                <label style={{ fontSize: 11, color: 'var(--text3)', letterSpacing: 1, display: 'block', marginBottom: 6 }}>HOYO DE SALIDA</label>
-                <select value={startHole} onChange={e => setStartHole(parseInt(e.target.value))} style={{ ...inp, color: '#22301F', maxWidth: 140 }}>
-                  {Array.from({ length: holesPlayed }, (_, i) => i + 1).map(n => (
-                    <option key={n} value={n} style={{ background: '#EDEAD8', color: '#22301F' }}>{n}</option>
-                  ))}
-                </select>
-                <p style={{ fontSize: 12, color: 'var(--text3)', marginTop: 6, lineHeight: 1.4 }}>
-                  Por defecto 1. Útil en días de alta demanda o salida simultánea, cuando el
-                  grupo empieza en un hoyo distinto al 1. La tarjeta se mantiene igual; solo
-                  marca ese hoyo para quien anota.
-                </p>
-              </div>
-            </div>
-          )}
-        </section>
-
-        {/* 2. JUGADORES — número de jugadores + nombres, sin HCP aquí */}
-        <section style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 20 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-            <h2 style={{ fontFamily: 'var(--display)', fontSize: 14, letterSpacing: 2, color: 'var(--text3)' }}>JUGADORES</h2>
-            {false && isStrokeLike && players.length < 4 && (
-              <button onClick={addPlayer} style={{
-                background: 'transparent', border: '1px solid var(--border2)',
-                borderRadius: 6, color: 'var(--text2)', padding: '5px 12px', fontSize: 13, cursor: 'pointer'
-              }}>＋ Agregar</button>
-            )}
-          </div>
-
-          <div style={{ marginBottom: 14 }}>
-            <label style={{ fontSize: 11, color: 'var(--text3)', letterSpacing: 1, display: 'block', marginBottom: 6 }}>NÚMERO DE JUGADORES</label>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {PLAYER_CATEGORIES.map(c => (
-                <button key={c.key} onClick={() => setPlayerCategory(c.key)} style={{
-                  padding: '8px 16px', borderRadius: 8, border: '1px solid var(--border)',
-                  background: playerCategory === c.key ? '#1B4332' : 'transparent',
-                  color: playerCategory === c.key ? '#F1EEE4' : 'var(--text3)',
-                  fontWeight: 600, fontSize: 14, cursor: 'pointer'
-                }}>{c.label}</button>
-              ))}
-            </div>
-          </div>
-
-          {needsTeams && (
-            <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
-              {[1, 2].map(t => (
-                <div key={t} style={{ flex: 1, padding: '8px 12px', borderRadius: 8, background: `${PLAYER_COLORS[t === 1 ? 0 : 2]}10`, border: `1px solid ${PLAYER_COLORS[t === 1 ? 0 : 2]}30`, fontSize: 12, color: PLAYER_COLORS[t === 1 ? 0 : 2] }}>
-                  <strong>Team {t}:</strong> {players.filter(p => p.team === t).map(p => p.name || '…').join(' & ') || '—'}
-                </div>
-              ))}
-            </div>
-          )}
-
-          {needsTeams && !teamBalanced && (
-            <div style={{ marginBottom: 14, padding: '8px 12px', borderRadius: 8, background: 'rgba(122,46,46,0.06)', border: '1px solid rgba(122,46,46,0.15)', fontSize: 12, color: '#7A2E2E' }}>
-              Cada equipo debe tener 2 jugadores. Usa los botones T1 / T2 para asignarlos.
-            </div>
-          )}
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {players.map((p, i) => {
-              const isDoubles = needsTeams
-              const teamColor = (t: number) => PLAYER_COLORS[t === 1 ? 0 : 2]
-              const teamBg = (t: number) => PLAYER_BG[t === 1 ? 0 : 2]
-              return (
-              <div key={i} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '10px 14px', borderRadius: 10, background: 'rgba(27,42,26,0.03)', border: '1px solid var(--border)' }}>
-                <div style={{ width: 32, height: 32, borderRadius: '50%', background: isDoubles ? teamBg(p.team) : PLAYER_BG[i], display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 12, color: 'white', flexShrink: 0 }}>
-                  {isDoubles ? `T${p.team}` : (i + 1)}
-                </div>
-                <input
-                  value={p.name}
-                  onChange={e => updatePlayer(i, 'name', e.target.value)}
-                  placeholder="Nombre del jugador..."
-                  style={{ ...inp, padding: '8px 12px', flex: 1 }}
-                />
-                {isDoubles && (
-                  <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
-                    {[1, 2].map(t => (
-                      <button key={t} onClick={() => updatePlayer(i, 'team', t)} style={{
-                        padding: '7px 11px', borderRadius: 6, fontSize: 12, fontWeight: 700, cursor: 'pointer',
-                        border: `1px solid ${p.team === t ? teamColor(t) : 'var(--border)'}`,
-                        background: p.team === t ? teamColor(t) : 'transparent',
-                        color: p.team === t ? '#F1EEE4' : 'var(--text3)'
-                      }}>T{t}</button>
-                    ))}
+                {isNineType && playTwoLoops && (
+                  <div>
+                    <label style={lbl}>SEGUNDA VUELTA</label>
+                    <select value={secondCourseId} onChange={e => setSecondCourseId(e.target.value)} style={{ ...inp, color: '#22301F' }}>
+                      {nineCourses.map(c => <option key={c.id} value={c.id} style={{ background: '#EDEAD8', color: '#22301F' }}>{courseLabel(c)}</option>)}
+                    </select>
+                    <p style={{ fontSize: 12, color: 'var(--text3)', marginTop: 6, lineHeight: 1.4 }}>
+                      1ª vuelta = ventajas impares · 2ª vuelta = ventajas pares. Puedes repetir la misma vuelta dos veces.
+                    </p>
                   </div>
                 )}
-                {false && isStrokeLike && players.length > minPlayers && (
-                  <button onClick={() => removePlayer(i)} style={{
-                    background: 'rgba(122,46,46,0.08)', border: '1px solid rgba(122,46,46,0.12)',
-                    color: '#7A2E2E', borderRadius: 6, padding: '7px 10px',
-                    cursor: 'pointer', fontSize: 13, flexShrink: 0
-                  }}>✕</button>
-                )}
-              </div>
-              )
-            })}
-          </div>
 
-          <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid var(--border)' }}>
-            <label style={{ fontSize: 11, color: 'var(--text3)', letterSpacing: 1, display: 'block', marginBottom: 6 }}>NOMBRE DEL GRUPO (opcional)</label>
-            <input type="text" value={groupName}
-              onChange={e => { setGroupName(e.target.value); setGroupNameTouched(true) }}
-              placeholder="Se completa solo con los nombres de los jugadores" maxLength={60} style={inp} />
-            <p style={{ fontSize: 12, color: 'var(--text3)', marginTop: 6, lineHeight: 1.4 }}>
-              Se arma automáticamente con los nombres de los jugadores. Útil cuando
-              varios grupos juegan el mismo día en el mismo campo. Puedes editarlo.
-            </p>
-          </div>
-        </section>
-
-        {/* 3. HANDICAP individual por jugador */}
-        <section style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 20 }}>
-          <h2 style={{ fontFamily: 'var(--display)', fontSize: 14, letterSpacing: 2, color: 'var(--text3)', marginBottom: 14 }}>HANDICAP</h2>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {players.map((p, i) => (
-              <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 14px', borderRadius: 10, background: 'rgba(27,42,26,0.03)', border: '1px solid var(--border)' }}>
-                <div style={{ width: 28, height: 28, borderRadius: '50%', background: PLAYER_BG[i], display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 11, color: 'white', flexShrink: 0 }}>
-                  {p.name ? p.name[0].toUpperCase() : (i + 1)}
+                <div style={{ display: 'flex', gap: 10 }}>
+                  {!isNineType && (
+                    <div style={{ flex: 1 }}>
+                      <label style={lbl}>HOYOS</label>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        {[9, 18].map(n => (
+                          <button key={n} onClick={() => setHolesPlayed(n)} style={{
+                            padding: '8px 20px', borderRadius: 8, border: '1px solid var(--border)',
+                            background: holesPlayed === n ? '#1B4332' : 'transparent',
+                            color: holesPlayed === n ? '#F1EEE4' : 'var(--text3)',
+                            fontWeight: 600, fontSize: 14, cursor: 'pointer'
+                          }}>{n}</button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  <div style={{ flex: 1 }}>
+                    <label style={lbl}>FECHA</label>
+                    <input type="date" value={date} onChange={e => setDate(e.target.value)} style={inp} />
+                  </div>
                 </div>
-                <span style={{ flex: 1, fontSize: 14, color: p.name ? PLAYER_COLORS[i] : 'var(--text3)', fontWeight: p.name ? 600 : 400 }}>
-                  {p.name || `Jugador ${i + 1}`}
-                </span>
-                {needsTeams && (
-                  <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 8px', borderRadius: 6, marginRight: 4, color: '#F1EEE4', background: PLAYER_COLORS[p.team === 1 ? 0 : 2] }}>
-                    T{p.team}
-                  </span>
-                )}
-                <label style={{ fontSize: 11, color: 'var(--text3)', letterSpacing: 1, marginRight: 6 }}>HCP</label>
-                <input
-                  type="number" min={0} max={54}
-                  value={p.handicap}
-                  onChange={e => updatePlayer(i, 'handicap', parseInt(e.target.value) || 0)}
-                  onFocus={e => e.target.select()}
-                  style={{ ...inp, width: 64, padding: '7px 10px', textAlign: 'center' }}
-                />
-              </div>
-            ))}
-          </div>
-        </section>
 
-        {/* 5. MODALIDAD — filtrada por el número de jugadores elegido arriba */}
-        <section style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 20 }}>
-          <h2 style={{ fontFamily: 'var(--display)', fontSize: 14, letterSpacing: 2, color: 'var(--text3)', marginBottom: 14 }}>MODALIDAD</h2>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {categoryModes.map(m => (
-              <button key={m.value} onClick={() => setMode(m.value)} style={{
-                display: 'flex', alignItems: 'center', gap: 14, padding: '12px 14px',
-                borderRadius: 10, cursor: 'pointer', border: `1px solid ${mode === m.value ? m.color + '60' : 'var(--border)'}`,
-                background: mode === m.value ? `${m.color}12` : 'transparent', textAlign: 'left'
-              }}>
-                <div style={{ width: 10, height: 10, borderRadius: '50%', background: mode === m.value ? m.color : 'var(--border2)', flexShrink: 0 }} />
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontWeight: 600, fontSize: 14, color: mode === m.value ? m.color : 'var(--text)' }}>{m.label}</div>
-                  <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 2 }}>{m.desc} · {m.players}</div>
-                </div>
-              </button>
-            ))}
-          </div>
-        </section>
-
-        {/* 6. % HANDICAP */}
-
-        {/* Modalidades simples */}
-        {['stroke', 'matchplay_individual', 'matchplay_dobles', 'bismarck', 'mejor_peor_suma', 'stroke_grupal'].includes(mode) && (
-          <section style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 20 }}>
-            <h2 style={{ fontFamily: 'var(--display)', fontSize: 14, letterSpacing: 2, color: 'var(--text3)', marginBottom: 14 }}>% HANDICAP</h2>
-            <HcpPctSelector value={hcpPct} onChange={setHcpPct} />
-          </section>
-        )}
-
-        {/* Config Stroke Grupal */}
-        {mode === 'stroke_grupal' && (
-          <section style={{ background: 'var(--surface)', border: '1px solid #38bdf830', borderRadius: 12, padding: 20 }}>
-            <h2 style={{ fontFamily: 'var(--display)', fontSize: 14, letterSpacing: 2, color: '#2B5F7A', marginBottom: 16 }}>COMPETENCIA GRUPAL</h2>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-
-              {/* Switch Grupal Sí/No */}
-              <div>
-                <div style={{ fontSize: 11, color: 'var(--text3)', letterSpacing: 1, marginBottom: 6 }}>¿GRUPAL?</div>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  {[{ v: true, l: 'Sí' }, { v: false, l: 'No' }].map(o => (
-                    <button key={o.l} onClick={() => setGrupal(o.v)} style={{
-                      padding: '8px 22px', borderRadius: 8, border: '1px solid var(--border)',
-                      background: grupal === o.v ? '#2B5F7A' : 'transparent',
-                      color: grupal === o.v ? '#E9EFEA' : 'var(--text3)',
-                      fontWeight: 600, fontSize: 14, cursor: 'pointer'
-                    }}>{o.l}</button>
-                  ))}
-                </div>
-                <p style={{ fontSize: 12, color: 'var(--text3)', marginTop: 6, lineHeight: 1.4 }}>
-                  Si es Grupal, todos los cuartos/tríos de la misma cancha, fecha y modalidad
-                  entran al mismo leaderboard automáticamente.
-                </p>
-              </div>
-
-              {/* Nombre de la competencia */}
-              {grupal && (
                 <div>
-                  <div style={{ fontSize: 11, color: 'var(--text3)', letterSpacing: 1, marginBottom: 6 }}>NOMBRE DE LA COMPETENCIA</div>
-                  <input
-                    value={competitionName}
-                    onChange={e => setCompetitionName(e.target.value)}
-                    placeholder="Ej: Copa Las Brisas"
-                    disabled={lockedName}
-                    style={{ ...inp, opacity: lockedName ? 0.7 : 1 }}
-                  />
-                  <p style={{ fontSize: 12, color: lockedName ? '#2B5F7A' : 'var(--text3)', marginTop: 6, lineHeight: 1.4 }}>
-                    {lockedName
-                      ? 'Ya existe una competencia grupal este día en esta cancha. Se hereda su nombre.'
-                      : 'Este es el primer grupal del día en esta cancha; los siguientes heredarán este nombre.'}
+                  <label style={lbl}>HOYO DE SALIDA</label>
+                  <select value={startHole} onChange={e => setStartHole(parseInt(e.target.value))} style={{ ...inp, color: '#22301F', maxWidth: 140 }}>
+                    {Array.from({ length: holesPlayed }, (_, i) => i + 1).map(n => (
+                      <option key={n} value={n} style={{ background: '#EDEAD8', color: '#22301F' }}>{n}</option>
+                    ))}
+                  </select>
+                  <p style={{ fontSize: 12, color: 'var(--text3)', marginTop: 6, lineHeight: 1.4 }}>
+                    Por defecto 1. Útil en salidas simultáneas, cuando el grupo empieza en otro hoyo.
                   </p>
                 </div>
-              )}
+              </div>
+            )}
+          </section>
+        )}
 
-              {/* Partidos paralelos (side game) */}
-              <div style={{ padding: 14, background: 'rgba(184,147,90,0.08)', borderRadius: 10, border: '1px solid #f59e0b20' }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: '#B8935A', marginBottom: 10 }}>
-                  Partidos paralelos (opcional, solo dentro del cuarto/trío)
+        {/* PASO 2 · JUGADORES */}
+        {step === 1 && (
+          <section style={card}>
+            <h2 style={h2}>2 · JUGADORES</h2>
+            <div style={{ marginBottom: 14 }}>
+              <label style={lbl}>¿CUÁNTOS JUEGAN?</label>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {PLAYER_CATEGORIES.map(c => (
+                  <button key={c.key} onClick={() => setPlayerCategory(c.key)} style={{
+                    padding: '8px 16px', borderRadius: 8, border: '1px solid var(--border)',
+                    background: playerCategory === c.key ? '#1B4332' : 'transparent',
+                    color: playerCategory === c.key ? '#F1EEE4' : 'var(--text3)',
+                    fontWeight: 600, fontSize: 14, cursor: 'pointer'
+                  }}>{c.label}</button>
+                ))}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {players.map((p, i) => (
+                <div key={i} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '10px 14px', borderRadius: 10, background: 'rgba(27,42,26,0.03)', border: '1px solid var(--border)' }}>
+                  <div style={{ width: 32, height: 32, borderRadius: '50%', background: PLAYER_BG[i], display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 12, color: 'white', flexShrink: 0 }}>
+                    {p.name ? p.name[0].toUpperCase() : i + 1}
+                  </div>
+                  <input value={p.name} onChange={e => updatePlayer(i, 'name', e.target.value)}
+                    placeholder={`Nombre del jugador ${i + 1}`} style={{ ...inp, padding: '8px 12px', flex: 1 }} />
                 </div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
-                  {[
-                    { v: 'none' as const, l: 'Ninguno', show: true },
-                    { v: 'dobles' as const, l: 'Dobles (2v2)', show: players.length === 4 || sideMatch === 'dobles' },
-                    { v: 'singles' as const, l: 'Singles — todos contra todos', show: true },
-                  ].filter(o => o.show).map(o => (
-                    <button key={o.v} onClick={() => setSideMatch(o.v)} style={{
-                      padding: '7px 14px', borderRadius: 8, border: '1px solid var(--border)',
-                      background: sideMatch === o.v ? '#B8935A' : 'transparent',
-                      color: sideMatch === o.v ? '#F6ECDA' : 'var(--text3)',
-                      fontWeight: sideMatch === o.v ? 700 : 400, fontSize: 13, cursor: 'pointer'
-                    }}>{o.l}</button>
+              ))}
+            </div>
+
+            <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid var(--border)' }}>
+              <label style={lbl}>NOMBRE DEL GRUPO (opcional)</label>
+              <input type="text" value={groupName}
+                onChange={e => { setGroupName(e.target.value); setGroupNameTouched(true) }}
+                placeholder="Se completa solo con los nombres de los jugadores" maxLength={60} style={inp} />
+              <p style={{ fontSize: 12, color: 'var(--text3)', marginTop: 6, lineHeight: 1.4 }}>
+                Útil cuando varios grupos juegan el mismo día en el mismo campo.
+              </p>
+            </div>
+          </section>
+        )}
+
+        {/* PASO 3 · MODALIDAD (+ % de handicap) */}
+        {step === 2 && (
+          <>
+            <section style={card}>
+              <h2 style={h2}>3 · MODALIDAD</h2>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {categoryModes.map(m => (
+                  <button key={m.value} onClick={() => setMode(m.value)} style={{
+                    display: 'flex', alignItems: 'center', gap: 14, padding: '12px 14px',
+                    borderRadius: 10, cursor: 'pointer', border: `1px solid ${mode === m.value ? m.color + '60' : 'var(--border)'}`,
+                    background: mode === m.value ? `${m.color}12` : 'transparent', textAlign: 'left'
+                  }}>
+                    <div style={{ width: 10, height: 10, borderRadius: '50%', background: mode === m.value ? m.color : 'var(--border2)', flexShrink: 0 }} />
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontWeight: 600, fontSize: 14, color: mode === m.value ? m.color : 'var(--text)' }}>{m.label}</div>
+                      <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 2 }}>{m.desc} · {m.players}</div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            {['stroke', 'matchplay_individual', 'matchplay_dobles', 'bismarck', 'mejor_peor_suma', 'stroke_grupal'].includes(mode) && (
+              <section style={card}>
+                <h2 style={h2}>% HANDICAP</h2>
+                <HcpPctSelector value={hcpPct} onChange={setHcpPct} />
+              </section>
+            )}
+
+            {mode === 'stroke_grupal' && (
+              <section style={{ ...card, border: '1px solid #38bdf830' }}>
+                <h2 style={{ ...h2, color: '#2B5F7A', marginBottom: 16 }}>COMPETENCIA GRUPAL</h2>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                  <div>
+                    <div style={lbl}>¿GRUPAL?</div>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      {[{ v: true, l: 'Sí' }, { v: false, l: 'No' }].map(o => (
+                        <button key={o.l} onClick={() => setGrupal(o.v)} style={{
+                          padding: '8px 22px', borderRadius: 8, border: '1px solid var(--border)',
+                          background: grupal === o.v ? '#2B5F7A' : 'transparent',
+                          color: grupal === o.v ? '#E9EFEA' : 'var(--text3)',
+                          fontWeight: 600, fontSize: 14, cursor: 'pointer'
+                        }}>{o.l}</button>
+                      ))}
+                    </div>
+                    <p style={{ fontSize: 12, color: 'var(--text3)', marginTop: 6, lineHeight: 1.4 }}>
+                      Si es Grupal, todos los cuartos/tríos de la misma cancha, fecha y modalidad entran al mismo leaderboard.
+                    </p>
+                  </div>
+                  {grupal && (
+                    <div>
+                      <div style={lbl}>NOMBRE DE LA COMPETENCIA</div>
+                      <input value={competitionName} onChange={e => setCompetitionName(e.target.value)}
+                        placeholder="Ej: Copa Las Brisas" disabled={lockedName} style={{ ...inp, opacity: lockedName ? 0.7 : 1 }} />
+                      <p style={{ fontSize: 12, color: lockedName ? '#2B5F7A' : 'var(--text3)', marginTop: 6, lineHeight: 1.4 }}>
+                        {lockedName
+                          ? 'Ya existe una competencia grupal este día en esta cancha. Se hereda su nombre.'
+                          : 'Este es el primer grupal del día en esta cancha; los siguientes heredarán este nombre.'}
+                      </p>
+                    </div>
+                  )}
+                  <div style={{ padding: 14, background: 'rgba(184,147,90,0.08)', borderRadius: 10, border: '1px solid #f59e0b20' }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: '#B8935A', marginBottom: 10 }}>Partidos paralelos (opcional, solo dentro del cuarto/trío)</div>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+                      {[
+                        { v: 'none' as const, l: 'Ninguno', show: true },
+                        { v: 'dobles' as const, l: 'Dobles (2v2)', show: players.length === 4 || sideMatch === 'dobles' },
+                        { v: 'singles' as const, l: 'Singles — todos contra todos', show: true },
+                      ].filter(o => o.show).map(o => (
+                        <button key={o.v} onClick={() => setSideMatch(o.v)} style={{
+                          padding: '7px 14px', borderRadius: 8, border: '1px solid var(--border)',
+                          background: sideMatch === o.v ? '#B8935A' : 'transparent',
+                          color: sideMatch === o.v ? '#F6ECDA' : 'var(--text3)',
+                          fontWeight: sideMatch === o.v ? 700 : 400, fontSize: 13, cursor: 'pointer'
+                        }}>{o.l}</button>
+                      ))}
+                    </div>
+                    {sideMatch !== 'none' && (
+                      <div>
+                        <div style={lbl}>% HANDICAP PARTIDOS</div>
+                        <HcpPctSelector value={sideHcpPct} onChange={setSideHcpPct} />
+                      </div>
+                    )}
+                    <p style={{ fontSize: 12, color: 'var(--text3)', marginTop: 8, lineHeight: 1.4 }}>
+                      Los partidos paralelos corren en match play y no afectan el leaderboard de stroke play.
+                      {sideMatch === 'dobles' && ' Dobles requiere 4 jugadores y equipos 2/2.'}
+                    </p>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {mode === 'combinado_4' && (
+              <section style={{ ...card, border: '1px solid #34d39930' }}>
+                <h2 style={{ ...h2, color: '#2F6B4F', marginBottom: 16 }}>% HANDICAP POR APUESTA</h2>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                  <div style={{ padding: 14, background: 'rgba(47,107,79,0.08)', borderRadius: 10, border: '1px solid #34d39920' }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: '#2F6B4F', marginBottom: 10 }}>Dobles (T1 vs T2)</div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <ModeSelector value={doblesMode} onChange={setDoblesMode} label="MODALIDAD DOBLES" />
+                      <div>
+                        <div style={lbl}>% HANDICAP DOBLES</div>
+                        <HcpPctSelector value={doblesHcpPct} onChange={setDoblesHcpPct} />
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ padding: 14, background: 'rgba(184,147,90,0.08)', borderRadius: 10, border: '1px solid #f59e0b20' }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: '#B8935A', marginBottom: 10 }}>Individuales (4 partidos cruzados)</div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <ModeSelector value={individualMode} onChange={setIndividualMode} label="MODALIDAD INDIVIDUALES" />
+                      <div>
+                        <div style={lbl}>% HANDICAP INDIVIDUALES</div>
+                        <HcpPctSelector value={individualHcpPct} onChange={setIndividualHcpPct} />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {mode === 'combinado_bismarck' && (
+              <section style={{ ...card, border: '1px solid #fb923c30' }}>
+                <h2 style={{ ...h2, color: '#B8703C', marginBottom: 16 }}>% HANDICAP POR APUESTA</h2>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                  <div style={{ padding: 14, background: 'rgba(122,46,46,0.05)', borderRadius: 10, border: '1px solid #f8717120' }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: '#7A2E2E', marginBottom: 10 }}>Bismarck</div>
+                    <div style={lbl}>% HANDICAP BISMARCK</div>
+                    <HcpPctSelector value={bismarckHcpPct} onChange={setBismarckHcpPct} />
+                  </div>
+                  <div style={{ padding: 14, background: 'rgba(184,147,90,0.08)', borderRadius: 10, border: '1px solid #f59e0b20' }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: '#B8935A', marginBottom: 10 }}>Individuales (3 partidos cruzados)</div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <ModeSelector value={individualMode} onChange={setIndividualMode} label="MODALIDAD INDIVIDUALES" />
+                      <div>
+                        <div style={lbl}>% HANDICAP INDIVIDUALES</div>
+                        <HcpPctSelector value={individualHcpPct} onChange={setIndividualHcpPct} />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            )}
+          </>
+        )}
+
+        {/* PASO 4 · HANDICAP (y equipos si la modalidad los usa) */}
+        {step === 3 && (
+          <section style={card}>
+            <h2 style={h2}>4 · HANDICAP{needsTeams ? ' Y EQUIPOS' : ''}</h2>
+
+            {needsTeams && (
+              <>
+                <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+                  {[1, 2].map(t => (
+                    <div key={t} style={{ flex: 1, padding: '8px 12px', borderRadius: 8, background: `${PLAYER_COLORS[t === 1 ? 0 : 2]}10`, border: `1px solid ${PLAYER_COLORS[t === 1 ? 0 : 2]}30`, fontSize: 12, color: PLAYER_COLORS[t === 1 ? 0 : 2] }}>
+                      <strong>Team {t}:</strong> {players.filter(p => p.team === t).map(p => p.name || '…').join(' & ') || '—'}
+                    </div>
                   ))}
                 </div>
-                {sideMatch !== 'none' && (
-                  <div>
-                    <div style={{ fontSize: 11, color: 'var(--text3)', letterSpacing: 1, marginBottom: 6 }}>% HANDICAP PARTIDOS</div>
-                    <HcpPctSelector value={sideHcpPct} onChange={setSideHcpPct} />
+                {!teamBalanced && (
+                  <div style={{ marginBottom: 10, padding: '8px 12px', borderRadius: 8, background: 'rgba(122,46,46,0.06)', border: '1px solid rgba(122,46,46,0.15)', fontSize: 12, color: '#7A2E2E' }}>
+                    Cada equipo debe tener 2 jugadores. Usa los botones T1 / T2 para asignarlos.
                   </div>
                 )}
-                <p style={{ fontSize: 12, color: 'var(--text3)', marginTop: 8, lineHeight: 1.4 }}>
-                  Los partidos paralelos corren en match play y no afectan el leaderboard de stroke play.
-                  {sideMatch === 'dobles' && ' Dobles requiere 4 jugadores y equipos 2/2.'}
-                </p>
-              </div>
+              </>
+            )}
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {players.map((p, i) => (
+                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', borderRadius: 10, background: 'rgba(27,42,26,0.03)', border: '1px solid var(--border)' }}>
+                  <div style={{ width: 28, height: 28, borderRadius: '50%', background: PLAYER_BG[i], display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 11, color: 'white', flexShrink: 0 }}>
+                    {p.name ? p.name[0].toUpperCase() : i + 1}
+                  </div>
+                  <span style={{ flex: 1, minWidth: 0, fontSize: 14, color: PLAYER_COLORS[i], fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {p.name || `Jugador ${i + 1}`}
+                  </span>
+                  {needsTeams && (
+                    <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                      {[1, 2].map(t => {
+                        const col = PLAYER_COLORS[t === 1 ? 0 : 2]
+                        return (
+                          <button key={t} onClick={() => updatePlayer(i, 'team', t)} style={{
+                            padding: '6px 10px', borderRadius: 6, fontSize: 12, fontWeight: 700, cursor: 'pointer',
+                            border: `1px solid ${p.team === t ? col : 'var(--border)'}`,
+                            background: p.team === t ? col : 'transparent',
+                            color: p.team === t ? '#F1EEE4' : 'var(--text3)'
+                          }}>T{t}</button>
+                        )
+                      })}
+                    </div>
+                  )}
+                  <label style={{ fontSize: 11, color: 'var(--text3)', letterSpacing: 1 }}>HCP</label>
+                  <input type="number" min={0} max={54} value={p.handicap}
+                    onChange={e => updatePlayer(i, 'handicap', parseInt(e.target.value) || 0)}
+                    onFocus={e => e.target.select()}
+                    style={{ ...inp, width: 60, padding: '7px 8px', textAlign: 'center' }} />
+                </div>
+              ))}
             </div>
           </section>
         )}
 
-        {/* Config combinado 4 (Ryder) */}
-        {mode === 'combinado_4' && (
-          <section style={{ background: 'var(--surface)', border: '1px solid #34d39930', borderRadius: 12, padding: 20 }}>
-            <h2 style={{ fontFamily: 'var(--display)', fontSize: 14, letterSpacing: 2, color: '#2F6B4F', marginBottom: 16 }}>% HANDICAP POR APUESTA</h2>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <div style={{ padding: 14, background: 'rgba(47,107,79,0.08)', borderRadius: 10, border: '1px solid #34d39920' }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: '#2F6B4F', marginBottom: 10 }}>Dobles (T1 vs T2)</div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <ModeSelector value={doblesMode} onChange={setDoblesMode} label="MODALIDAD DOBLES" />
-                  <div>
-                    <div style={{ fontSize: 11, color: 'var(--text3)', letterSpacing: 1, marginBottom: 6 }}>% HANDICAP DOBLES</div>
-                    <HcpPctSelector value={doblesHcpPct} onChange={setDoblesHcpPct} />
-                  </div>
+        {/* PASO 5 · CONFIRMAR */}
+        {step === 4 && (
+          <section style={card}>
+            <h2 style={h2}>5 · CONFIRMAR</h2>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 14 }}>
+              {[
+                { k: 'Campo', v: `${selectedCourse ? courseLabel(selectedCourse) : '—'}${playTwoLoops && secondCourseId ? ` + ${courseLabel(courses.find(c => c.id === secondCourseId) || { name: "—" })}` : ''}`, s: 0 },
+                { k: 'Hoyos', v: `${holesPlayed} · salida hoyo ${startHole}`, s: 0 },
+                { k: 'Fecha', v: new Date(date + 'T00:00:00').toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' }), s: 0 },
+                { k: 'Modalidad', v: modeInfo?.label || mode, s: 2 },
+                {
+                  k: '% Handicap', s: 2,
+                  v: mode === 'combinado_4' ? `Dobles ${doblesMode === 'stroke' ? 'stroke' : 'match'} ${pctTxt(doblesHcpPct)} · Individuales ${individualMode === 'stroke' ? 'stroke' : 'match'} ${pctTxt(individualHcpPct)}`
+                    : mode === 'combinado_bismarck' ? `Bismarck ${pctTxt(bismarckHcpPct)} · Individuales ${individualMode === 'stroke' ? 'stroke' : 'match'} ${pctTxt(individualHcpPct)}`
+                    : pctTxt(hcpPct)
+                },
+                ...(mode === 'stroke_grupal' && grupal ? [{ k: 'Competencia', v: competitionName || '—', s: 2 }] : []),
+                ...(groupName.trim() ? [{ k: 'Grupo', v: groupName.trim(), s: 1 }] : []),
+              ].map(row => (
+                <div key={row.k} style={{ display: 'flex', gap: 12, alignItems: 'baseline', borderBottom: '1px solid var(--border)', paddingBottom: 10 }}>
+                  <span style={{ width: 96, flexShrink: 0, fontSize: 11, letterSpacing: 1, color: 'var(--text3)' }}>{row.k.toUpperCase()}</span>
+                  <span style={{ flex: 1, color: 'var(--text)', fontWeight: 500 }}>{row.v}</span>
+                  <button onClick={() => goTo(row.s)} style={{ background: 'transparent', border: 'none', color: '#B8935A', fontSize: 12, cursor: 'pointer' }}>Cambiar</button>
                 </div>
-              </div>
-              <div style={{ padding: 14, background: 'rgba(184,147,90,0.08)', borderRadius: 10, border: '1px solid #f59e0b20' }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: '#B8935A', marginBottom: 10 }}>Individuales (4 partidos cruzados)</div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <ModeSelector value={individualMode} onChange={setIndividualMode} label="MODALIDAD INDIVIDUALES" />
-                  <div>
-                    <div style={{ fontSize: 11, color: 'var(--text3)', letterSpacing: 1, marginBottom: 6 }}>% HANDICAP INDIVIDUALES</div>
-                    <HcpPctSelector value={individualHcpPct} onChange={setIndividualHcpPct} />
-                  </div>
+              ))}
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 }}>
+                  <span style={{ fontSize: 11, letterSpacing: 1, color: 'var(--text3)' }}>JUGADORES</span>
+                  <button onClick={() => goTo(3)} style={{ background: 'transparent', border: 'none', color: '#B8935A', fontSize: 12, cursor: 'pointer' }}>Cambiar</button>
                 </div>
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* Config combinado bismarck */}
-        {mode === 'combinado_bismarck' && (
-          <section style={{ background: 'var(--surface)', border: '1px solid #fb923c30', borderRadius: 12, padding: 20 }}>
-            <h2 style={{ fontFamily: 'var(--display)', fontSize: 14, letterSpacing: 2, color: '#B8703C', marginBottom: 16 }}>% HANDICAP POR APUESTA</h2>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <div style={{ padding: 14, background: 'rgba(122,46,46,0.05)', borderRadius: 10, border: '1px solid #f8717120' }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: '#7A2E2E', marginBottom: 10 }}>Bismarck</div>
-                <div>
-                  <div style={{ fontSize: 11, color: 'var(--text3)', letterSpacing: 1, marginBottom: 6 }}>% HANDICAP BISMARCK</div>
-                  <HcpPctSelector value={bismarckHcpPct} onChange={setBismarckHcpPct} />
-                </div>
-              </div>
-              <div style={{ padding: 14, background: 'rgba(184,147,90,0.08)', borderRadius: 10, border: '1px solid #f59e0b20' }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: '#B8935A', marginBottom: 10 }}>Individuales (3 partidos cruzados)</div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <ModeSelector value={individualMode} onChange={setIndividualMode} label="MODALIDAD INDIVIDUALES" />
-                  <div>
-                    <div style={{ fontSize: 11, color: 'var(--text3)', letterSpacing: 1, marginBottom: 6 }}>% HANDICAP INDIVIDUALES</div>
-                    <HcpPctSelector value={individualHcpPct} onChange={setIndividualHcpPct} />
-                  </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {players.map((p, i) => (
+                    <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <div style={{ width: 22, height: 22, borderRadius: '50%', background: PLAYER_BG[i], display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 700, color: 'white' }}>{p.name[0]?.toUpperCase()}</div>
+                      <span style={{ flex: 1, fontWeight: 600, color: PLAYER_COLORS[i] }}>{p.name}</span>
+                      {needsTeams && <span style={{ fontSize: 11, fontWeight: 700, color: PLAYER_COLORS[p.team === 1 ? 0 : 2] }}>T{p.team}</span>}
+                      <span style={{ fontSize: 12, color: 'var(--text3)' }}>HCP {p.handicap}</span>
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>
           </section>
         )}
-
-        {!courseId && courses.length > 0 && (
-          <div style={{ textAlign: 'center', fontSize: 13, color: '#7A2E2E', background: 'rgba(122,46,46,0.08)', border: '1px solid rgba(122,46,46,0.18)', borderRadius: 10, padding: '10px 14px' }}>
-            ⚠️ Debes seleccionar un campo para poder iniciar la partida.
-          </div>
-        )}
-
-        <button onClick={handleStart} disabled={!isValid() || saving} style={{
-          width: '100%', padding: 16,
-          background: !isValid() || saving ? 'var(--border)' : '#1B4332',
-          color: !isValid() || saving ? 'var(--text3)' : '#F1EEE4',
-          border: 'none', borderRadius: 12,
-          fontFamily: 'var(--display)', fontSize: 18, letterSpacing: 3,
-          cursor: !isValid() || saving ? 'not-allowed' : 'pointer'
-        }}>
-          {saving ? 'INICIANDO…' : 'INICIAR PARTIDA'}
-        </button>
       </main>
+
+      {/* Navegación del wizard */}
+      <div style={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 30, background: 'var(--bg)', borderTop: '1px solid var(--border)', padding: '12px 16px calc(12px + env(safe-area-inset-bottom))' }}>
+        <div style={{ maxWidth: 640, margin: '0 auto' }}>
+          {!stepValid[step] && (courses.length > 0 || step > 0) && (
+            <div style={{ fontSize: 12, color: '#7A2E2E', textAlign: 'center', marginBottom: 8 }}>{stepHint[step]}</div>
+          )}
+          <div style={{ display: 'flex', gap: 10 }}>
+            {step > 0 && (
+              <button onClick={() => goTo(step - 1)} style={{
+                flex: '0 0 auto', padding: '14px 20px', borderRadius: 12, cursor: 'pointer',
+                background: 'transparent', border: '1px solid var(--border2)', color: 'var(--text2)', fontSize: 14, fontWeight: 600
+              }}>← Atrás</button>
+            )}
+            {step < STEPS.length - 1 ? (
+              <button onClick={() => goTo(step + 1)} disabled={!stepValid[step]} style={{
+                flex: 1, padding: 14, borderRadius: 12, border: 'none',
+                background: stepValid[step] ? '#1B4332' : 'var(--border)',
+                color: stepValid[step] ? '#F1EEE4' : 'var(--text3)',
+                fontFamily: 'var(--display)', fontSize: 16, letterSpacing: 2,
+                cursor: stepValid[step] ? 'pointer' : 'not-allowed'
+              }}>SIGUIENTE · {STEPS[step + 1].toUpperCase()} →</button>
+            ) : (
+              <button onClick={handleStart} disabled={!isValid() || saving} style={{
+                flex: 1, padding: 14, borderRadius: 12, border: 'none',
+                background: !isValid() || saving ? 'var(--border)' : '#1B4332',
+                color: !isValid() || saving ? 'var(--text3)' : '#F1EEE4',
+                fontFamily: 'var(--display)', fontSize: 16, letterSpacing: 3,
+                cursor: !isValid() || saving ? 'not-allowed' : 'pointer'
+              }}>{saving ? 'INICIANDO…' : 'INICIAR PARTIDA'}</button>
+            )}
+          </div>
+        </div>
+      </div>
     </div>
   )
 }

@@ -6,11 +6,15 @@ import Link from 'next/link'
 import { supabase, Round, RoundPlayer, Score, Hole, Course } from '@/lib/supabase'
 import TopBar from '@/components/TopBar'
 import CourseStats from '@/components/CourseStats'
+import { isAdminUnlocked, tryUnlockAdmin } from '@/lib/admin'
 import {
   calcStroke, calcMatchPlay, calcMatchPlayDobles, calcBismarck,
   calcCombinado4, calcCombinadoBismarck, calcMejorPeorSuma, calcGrupalSide, getExtraStrokes, getRelativeExtra,
   correctCombinedHandicaps, buildLoopRoundHoles, playOrder
 } from '@/lib/golf'
+
+// Fondo de la celda cuando el jugador recibe ventaja en ese hoyo (igual que en Neto).
+const ADV_CELL_BG = 'rgba(27,67,50,0.10)'
 
 const PLAYER_COLORS = ['#1B4332', '#B8935A', '#6B5B95', '#7A2E2E']
 const PLAYER_BG = ['#3D7A5C', '#B8703C', '#6B5B95', '#7A2E2E']
@@ -25,6 +29,25 @@ const MODE_LABELS: Record<string, string> = {
 // Modes that use handicap (show Score Neto tab)
 const MODES_WITH_HCP = ['stroke', 'matchplay_individual', 'matchplay_dobles', 'bismarck', 'combinado_4', 'combinado_bismarck', 'stroke_grupal']
 
+// Paleta de score estilo transmisión TV: bajo par en círculo, sobre par en cuadro.
+// ≤ -2 amarillo · -1 rojo · par gris · +1 azul · +2 o más negro.
+// Hoyo en 1 y +3 o peor llevan además un anillo exterior.
+type ScoreKind = 'ace' | 'eagle' | 'birdie' | 'par' | 'bogey' | 'doble' | 'peor'
+const SCORE_STYLES: Record<ScoreKind, { bg: string; fg: string; radius: string | number; ring?: string; label: string }> = {
+  ace:    { bg: '#E8B923', fg: '#3D2E00', radius: '50%', ring: '#E8B923', label: 'Hoyo en 1' },
+  eagle:  { bg: '#E8B923', fg: '#3D2E00', radius: '50%', label: 'Eagle o mejor' },
+  birdie: { bg: '#C8102E', fg: '#FFFFFF', radius: '50%', label: 'Birdie' },
+  par:    { bg: '#D4D4D4', fg: '#2A2A2A', radius: 4, label: 'Par' },
+  bogey:  { bg: '#1F5FA8', fg: '#FFFFFF', radius: 4, label: 'Bogey' },
+  doble:  { bg: '#111111', fg: '#FFFFFF', radius: 4, label: 'Doble bogey' },
+  peor:   { bg: '#111111', fg: '#FFFFFF', radius: 4, ring: '#111111', label: '+3 o peor' },
+}
+function scoreKind(strokes: number, par: number): ScoreKind {
+  const d = strokes - par
+  if (strokes === 1) return 'ace'
+  return d <= -2 ? 'eagle' : d === -1 ? 'birdie' : d === 0 ? 'par' : d === 1 ? 'bogey' : d === 2 ? 'doble' : 'peor'
+}
+
 // extra: palos de ventaja recibidos en ese hoyo (opcional). Cuando > 0 se muestra
 // un círculo superpuesto con el número de palos, sin alterar el score mostrado
 // (el ajuste real solo ocurre en la vista Neto).
@@ -33,40 +56,30 @@ function ScoreBadge({ strokes, par, extra }: { strokes: number | null; par: numb
     return (
       <span style={{ position: 'relative', display: 'inline-flex', width: 26, height: 26, alignItems: 'center', justifyContent: 'center' }}>
         <span style={{ color: 'var(--text3)', fontSize: 13 }}>—</span>
-        {!!extra && extra > 0 && (
-          <span style={{ position: 'absolute', top: -5, right: -5, width: 10, height: 10, background: '#1B4332', borderRadius: '50%', fontSize: 7, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#F1EEE4', fontWeight: 900, zIndex: 3 }}>{extra}</span>
-        )}
+        {!!extra && extra > 0 && <AdvantageDot extra={extra} />}
       </span>
     )
   }
-  const d = strokes - par
-  const isAce = strokes === 1
-
-  type K = 'ace' | 'eagle' | 'birdie' | 'par' | 'bogey' | 'doble' | 'peor'
-  const styles: Record<K, React.CSSProperties> = {
-    ace: { background: '#C9A227', color: '#F6ECDA', borderRadius: '50%', border: 'none' },
-    eagle: { background: '#F5D54A', color: '#5C4300', borderRadius: '50%', border: 'none' },
-    birdie: { background: '#1B4332', color: '#F1EEE4', borderRadius: 4, border: 'none' },
-    par: { background: '#FFFFFF', color: 'var(--text)', border: '1px solid var(--border2)', borderRadius: 4 },
-    bogey: { background: 'rgba(122,46,46,0.1)', color: '#7A2E2E', border: '1px solid rgba(122,46,46,0.18)', borderRadius: 4 },
-    doble: { background: 'rgba(122,46,46,0.18)', color: '#9C4A44', border: '1px solid #7A2E2E', borderRadius: 4 },
-    peor: { background: '#F3E2E0', color: '#7A2E2E', border: '1px solid #7A2E2E', borderRadius: 4 },
-  }
-  const k: K = isAce ? 'ace' : d <= -2 ? 'eagle' : d === -1 ? 'birdie' : d === 0 ? 'par' : d === 1 ? 'bogey' : d === 2 ? 'doble' : 'peor'
-  const doublePerimeter = k === 'peor' // +3 o peor sobre par, cualquiera sea la magnitud
+  const k = scoreKind(strokes, par)
+  const s = SCORE_STYLES[k]
 
   return (
     <span style={{ position: 'relative', display: 'inline-flex', width: 26, height: 26 }}>
-      {doublePerimeter && (
-        <span style={{ position: 'absolute', inset: -4, border: '1.5px solid #7A2E2E', borderRadius: 6, pointerEvents: 'none' }} />
+      {s.ring && (
+        <span style={{ position: 'absolute', inset: -3, border: `1.5px solid ${s.ring}`, borderRadius: s.radius === '50%' ? '50%' : 6, pointerEvents: 'none' }} />
       )}
-      <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 26, height: 26, fontSize: 12, fontWeight: 700, boxSizing: 'border-box', ...styles[k] }}>
+      <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 26, height: 26, fontSize: 12, fontWeight: 700, boxSizing: 'border-box', background: s.bg, color: s.fg, borderRadius: s.radius, border: 'none' }}>
         {strokes}
       </span>
-      {!!extra && extra > 0 && (
-        <span style={{ position: 'absolute', top: -5, right: -5, width: 10, height: 10, background: '#1B4332', borderRadius: '50%', fontSize: 7, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#F1EEE4', fontWeight: 900, zIndex: 3 }}>{extra}</span>
-      )}
+      {!!extra && extra > 0 && <AdvantageDot extra={extra} />}
     </span>
+  )
+}
+
+// Marca de palo(s) de ventaja recibidos en el hoyo.
+function AdvantageDot({ extra }: { extra: number }) {
+  return (
+    <span style={{ position: 'absolute', top: -6, right: -6, width: 13, height: 13, background: '#1B4332', border: '1.5px solid #FFFFFF', borderRadius: '50%', fontSize: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#FFFFFF', fontWeight: 900, zIndex: 3, boxSizing: 'border-box' }}>{extra}</span>
   )
 }
 
@@ -218,6 +231,9 @@ export default function RoundPage() {
 
   const reloadScores = useCallback(async () => {
     if (!id) return
+    // Estado de cierre (otro teléfono pudo finalizar o el admin reabrir).
+    const { data: rs } = await supabase.from('rounds').select('*').eq('id', id).single()
+    if (rs) setRound(prev => prev && (prev as any).finalized_at !== (rs as any).finalized_at ? ({ ...prev, finalized_at: (rs as any).finalized_at ?? null } as any) : prev)
     // No pisar lo que se está escribiendo/guardando en este teléfono.
     if (inFlightRef.current > 0 || Object.keys(pendingRef.current).length > 0) return
     const { data, error } = await supabase.from('scores').select('*').eq('round_id', id)
@@ -258,6 +274,7 @@ export default function RoundPage() {
   }, [flushCell])
 
   const handleScoreChange = (playerId: string, holeNumber: number, val: string) => {
+    if ((round as any)?.finalized_at) return // partida cerrada: solo lectura
     const strokes = val === '' ? null : Math.max(1, parseInt(val) || 1)
     const key = `${playerId}-${holeNumber}`
     // Actualización inmediata en pantalla: totales y resultados se recalculan al tiro.
@@ -333,6 +350,60 @@ export default function RoundPage() {
     router.push('/')
   }
 
+  // ── Finalizar partida (código de 4 dígitos) y reabrir (solo administrador) ──
+  const [finalizeCode, setFinalizeCode] = useState<string | null>(null)
+  const [finalizeInput, setFinalizeInput] = useState('')
+  const [finalizeError, setFinalizeError] = useState<string | null>(null)
+  const [finalizing, setFinalizing] = useState(false)
+  const [adminFor, setAdminFor] = useState<null | 'reopen' | 'delete'>(null)
+  const [adminPin, setAdminPin] = useState('')
+  const [adminError, setAdminError] = useState<string | null>(null)
+
+  const initiateFinalize = () => {
+    setFinalizeCode(Math.floor(1000 + Math.random() * 9000).toString())
+    setFinalizeInput('')
+    setFinalizeError(null)
+  }
+  const cancelFinalize = () => { setFinalizeCode(null); setFinalizeInput(''); setFinalizeError(null) }
+
+  const confirmFinalize = async () => {
+    if (finalizeInput !== finalizeCode) { setFinalizeError('Código incorrecto.'); return }
+    // No cerrar con scores aún sin guardar en este teléfono.
+    if (inFlightRef.current > 0 || Object.keys(pendingRef.current).length > 0 || Object.keys(timersRef.current).length > 0) {
+      setFinalizeError('Aún se están guardando scores. Espera el aviso «✓ Guardado» e inténtalo de nuevo.')
+      return
+    }
+    setFinalizing(true)
+    const now = new Date().toISOString()
+    const { error } = await supabase.from('rounds').update({ finalized_at: now }).eq('id', id)
+    setFinalizing(false)
+    if (error) {
+      setFinalizeError(/finalized_at/.test(error.message || '')
+        ? 'Falta aplicar la migración «migration-finalizar.sql» en Supabase.'
+        : 'No se pudo finalizar. Revisa la conexión e inténtalo de nuevo.')
+      return
+    }
+    setRound(prev => prev ? ({ ...prev, finalized_at: now } as any) : prev)
+    cancelFinalize()
+  }
+
+  const askAdmin = (purpose: 'reopen' | 'delete') => {
+    if (isAdminUnlocked()) { runAdmin(purpose); return }
+    setAdminFor(purpose); setAdminPin(''); setAdminError(null)
+  }
+  const runAdmin = async (purpose: 'reopen' | 'delete') => {
+    if (purpose === 'delete') { setAdminFor(null); initiateDelete(); return }
+    const { error } = await supabase.from('rounds').update({ finalized_at: null }).eq('id', id)
+    if (error) { setAdminFor('reopen'); setAdminError('No se pudo reabrir. Inténtalo de nuevo.'); return }
+    setRound(prev => prev ? ({ ...prev, finalized_at: null } as any) : prev)
+    setAdminFor(null)
+  }
+  const submitAdminPin = () => {
+    if (!adminFor) return
+    if (!tryUnlockAdmin(adminPin.trim())) { setAdminError('Clave incorrecta.'); return }
+    runAdmin(adminFor)
+  }
+
   if (loading) return (
     <div style={{ minHeight: '100vh', background: 'var(--bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text3)' }}>Cargando…</div>
   )
@@ -363,15 +434,96 @@ export default function RoundPage() {
   const front9 = holes.slice(0, 9)
   const back9 = holes.length > 9 ? holes.slice(9) : []
 
-  // Estrategia de ventaja a mostrar en la vista Gross (círculo con palos recibidos,
-  // sin ajustar el score). Solo se muestra para modos con un único % de handicap;
-  // Ryder y Bismarck+Individuales tienen varias apuestas con % distintos, así que
-  // su indicación de ventaja vive solo en sus tablas Neto respectivas.
-  const grossHcpStrategy: 'individual' | 'relative' | null =
-    r.mode === 'stroke' || r.mode === 'stroke_grupal' ? 'individual'
-    : ['matchplay_individual', 'matchplay_dobles', 'bismarck', 'mejor_peor_suma'].includes(r.mode) ? 'relative'
+  // Ventaja a marcar en la vista Gross (círculo con palos recibidos + celda
+  // sombreada, sin ajustar el score), con el mismo % de handicap que usa el juego.
+  // Ryder: se marca la ventaja del dobles (relativa al HCP más bajo de los 4 si es
+  // match play; contra la cancha si es stroke). Bismarck + Individuales: la del Bismarck.
+  const rAny = r as any
+  const grossHcp: { strategy: 'individual' | 'relative'; pct: number; label: string } | null =
+    r.mode === 'stroke' || r.mode === 'stroke_grupal' ? { strategy: 'individual', pct: hcpPct, label: `HCP ${hcpPct}%` }
+    : ['matchplay_individual', 'matchplay_dobles', 'bismarck', 'mejor_peor_suma'].includes(r.mode) ? { strategy: 'relative', pct: hcpPct, label: `HCP ${hcpPct}%` }
+    : r.mode === 'combinado_4' ? { strategy: (rAny.dobles_mode || 'matchplay') === 'matchplay' ? 'relative' : 'individual', pct: rAny.dobles_hcp_pct ?? 100, label: `dobles · HCP ${rAny.dobles_hcp_pct ?? 100}%` }
+    : r.mode === 'combinado_bismarck' ? { strategy: 'relative', pct: rAny.bismarck_hcp_pct ?? 100, label: `Bismarck · HCP ${rAny.bismarck_hcp_pct ?? 100}%` }
     : null
+  const grossHcpStrategy = grossHcp && grossHcp.pct > 0 ? grossHcp.strategy : null
+  const grossHcpPct = grossHcp?.pct ?? 100
+  const grossHcpLabel = grossHcp?.label ?? ''
   const allHcpsGross = players.map(p => p.handicap)
+
+  // Iniciales para el resumen (si dos jugadores comparten inicial, se usan 2 letras).
+  const initials: Record<string, string> = (() => {
+    const first = (p: RoundPlayer) => (p.name.trim()[0] || '?').toUpperCase()
+    const out: Record<string, string> = {}
+    players.forEach(p => {
+      const dup = players.some(o => o.id !== p.id && first(o) === first(p))
+      const nm = p.name.trim()
+      out[p.id] = dup ? (nm[0] || '?').toUpperCase() + (nm[1] || '').toLowerCase() : first(p)
+    })
+    return out
+  })()
+  const iniOf = (ps: (RoundPlayer | undefined)[]) => ps.filter(Boolean).map(p => initials[p!.id]).join('')
+
+  // ── Resumen de resultados para la cabecera ──
+  // Match play: relativo al lado izquierdo (Jugador/Equipo 1): "AB 1 UP CD",
+  // "A 2 DOWN C", "A AS D". Terminado: ganador primero con el resultado ("C 3&2 A").
+  type SummaryItem = { left: string; mid: string; right?: string; lead: 'left' | 'right' | null; done?: boolean }
+  const matchItem = (left: string, right: string, m: { holeResults: { runningStatus: number }[]; concluded: boolean; status: string } | null, leftWon?: boolean): SummaryItem => {
+    if (!m || m.holeResults.length === 0) return { left, mid: 'vs', right, lead: null }
+    const run = m.holeResults[m.holeResults.length - 1].runningStatus
+    if (m.concluded) {
+      const lw = leftWon ?? run > 0
+      return lw ? { left, mid: m.status, right, lead: 'left', done: true } : { left: right, mid: m.status, right: left, lead: 'left', done: true }
+    }
+    if (run > 0) return { left, mid: `${run} UP`, right, lead: 'left' }
+    if (run < 0) return { left, mid: `${-run} DOWN`, right, lead: 'right' }
+    return { left, mid: 'AS', right, lead: null }
+  }
+  const strokePair = (left: string, right: string, a: number, b: number, played: boolean): SummaryItem =>
+    !played ? { left, mid: 'vs', right, lead: null } : { left, mid: `${a}–${b}`, right, lead: a > b ? 'left' : b > a ? 'right' : null }
+  const anyPlayed = (ps: RoundPlayer[]) => holes.some(h => ps.some(p => getScore(p.id, h.hole_number) !== null))
+  const team1P = players.filter(p => p.team === 1)
+  const team2P = players.filter(p => p.team === 2)
+  const summary: SummaryItem[] = (() => {
+    const items: SummaryItem[] = []
+    const individualItems = (list: { p1: RoundPlayer; p2: RoundPlayer; match: any; stroke: any }[]) =>
+      list.forEach(({ p1, p2, match, stroke }) => {
+        if (!p1 || !p2) return
+        if (match) items.push(matchItem(iniOf([p1]), iniOf([p2]), match, match.concluded ? match.leaderId === p1.id : undefined))
+        else if (stroke) items.push(strokePair(iniOf([p1]), iniOf([p2]), stroke.p1?.stableford ?? 0, stroke.p2?.stableford ?? 0, anyPlayed([p1, p2])))
+      })
+    const pointsList = (rows: { playerId: string; value: number }[], unit: string) =>
+      rows.forEach(t => items.push({ left: initials[t.playerId] || '?', mid: `${t.value} ${unit}`, lead: null }))
+    if (r.mode === 'combinado_4' && combinado4Result) {
+      if (combinado4Result.dobles) items.push(matchItem(iniOf(team1P), iniOf(team2P), combinado4Result.dobles, combinado4Result.dobles.concluded ? combinado4Result.dobles.leadingTeam === 1 : undefined))
+      else if (combinado4Result.doblesStroke) {
+        const best = (ps: RoundPlayer[]) => Math.max(0, ...ps.map(p => combinado4Result.doblesStroke!.find(x => x.playerId === p.id)?.stableford ?? 0))
+        items.push(strokePair(iniOf(team1P), iniOf(team2P), best(team1P), best(team2P), anyPlayed(players)))
+      }
+      individualItems(combinado4Result.individuales as any)
+    } else if (r.mode === 'matchplay_individual' && matchResult) {
+      items.push(matchItem(iniOf([players[0]]), iniOf([players[1]]), matchResult, matchResult.concluded ? matchResult.leaderId === players[0]?.id : undefined))
+    } else if (r.mode === 'matchplay_dobles' && doublesResult) {
+      items.push(matchItem(iniOf(team1P), iniOf(team2P), doublesResult, doublesResult.concluded ? doublesResult.leadingTeam === 1 : undefined))
+    } else if (r.mode === 'mejor_peor_suma' && mpsResult) {
+      items.push(strokePair(iniOf(team1P), iniOf(team2P), mpsResult.totalT1, mpsResult.totalT2, mpsResult.holeResults.length > 0))
+    } else if (r.mode === 'bismarck' && bismarckResult) {
+      pointsList(bismarckResult.totals.map(t => ({ playerId: t.playerId, value: t.total })), 'pts')
+    } else if (r.mode === 'combinado_bismarck' && combinadoBismarckResult) {
+      pointsList(combinadoBismarckResult.bismarck.totals.map(t => ({ playerId: t.playerId, value: t.total })), 'pts')
+      individualItems(combinadoBismarckResult.individuales as any)
+    } else if (r.mode === 'stroke' || r.mode === 'stroke_grupal') {
+      pointsList([...strokeResults].sort((a, b) => b.stableford - a.stableford).map(s => ({ playerId: s.playerId, value: s.stableford })), 'stbl')
+      if (grupalSide?.dobles) items.push(matchItem(iniOf(team1P), iniOf(team2P), grupalSide.dobles, grupalSide.dobles.concluded ? grupalSide.dobles.leadingTeam === 1 : undefined))
+      grupalSide?.singles.forEach(({ p1, p2, match }) => items.push(matchItem(iniOf([p1]), iniOf([p2]), match, match.concluded ? match.leaderId === p1.id : undefined)))
+    }
+    return items
+  })()
+
+  // ── Finalizar partida ──
+  const finalizedAt: string | null = rAny.finalized_at ?? null
+  const isFinalized = !!finalizedAt
+  const allHolesComplete = players.length > 0 && holes.length > 0 &&
+    players.every(p => holes.every(h => getScore(p.id, h.hole_number) !== null))
 
   // Puntos Ryder: dobles vale 2, cada individual 1 (6 en total). Empate parte el valor.
   const ryderPoints = (() => {
@@ -453,13 +605,15 @@ export default function RoundPage() {
                   textDecoration: 'none'
                 }}>🏆 Leaderboard</Link>
               )}
-              <Link href={`/round/${id}/edit`} style={{
-                background: 'rgba(184,147,90,0.12)',
-                border: '1px solid rgba(184,147,90,0.2)', color: '#B8935A',
-                borderRadius: 8, padding: '6px 12px', fontSize: 12,
-                textDecoration: 'none'
-              }}>✎ Editar</Link>
-              <button onClick={initiateDelete} disabled={deleting} style={{
+              {!isFinalized && (
+                <Link href={`/round/${id}/edit`} style={{
+                  background: 'rgba(184,147,90,0.12)',
+                  border: '1px solid rgba(184,147,90,0.2)', color: '#B8935A',
+                  borderRadius: 8, padding: '6px 12px', fontSize: 12,
+                  textDecoration: 'none'
+                }}>✎ Editar</Link>
+              )}
+              <button onClick={() => isFinalized && !isAdminUnlocked() ? askAdmin('delete') : initiateDelete()} disabled={deleting} style={{
                 background: 'rgba(122,46,46,0.08)',
                 border: '1px solid rgba(122,46,46,0.12)', color: '#7A2E2E',
                 borderRadius: 8, padding: '6px 12px', fontSize: 12,
@@ -467,18 +621,32 @@ export default function RoundPage() {
               }}>🗑 Borrar</button>
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
-            {players.map((p, i) => (
-              <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 20, background: `${PLAYER_BG[i]}20`, border: `1px solid ${PLAYER_BG[i]}40` }}>
-                <div style={{ width: 18, height: 18, borderRadius: '50%', background: PLAYER_BG[i], display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 9, fontWeight: 700, color: 'white' }}>{p.name[0]?.toUpperCase()}</div>
-                <span style={{ fontSize: 12, color: PLAYER_COLORS[i], fontWeight: 500 }}>{p.name}</span>
-                <span style={{ fontSize: 10, color: 'var(--text3)' }}>HCP {p.handicap}</span>
-                {(r.mode === 'matchplay_dobles' || r.mode === 'combinado_4') && p.team && (
-                  <span style={{ fontSize: 10, color: 'var(--text3)' }}>T{p.team}</span>
-                )}
-              </div>
-            ))}
+          {/* Resumen de resultados (reemplaza la lista de HCP: la ventaja ya se marca hoyo a hoyo) */}
+          <div style={{ display: 'flex', gap: 6, marginTop: 12, flexWrap: 'wrap' }}>
+            {summary.map((it, i) => {
+              const strong = (side: 'left' | 'right') => it.lead === side
+              return (
+                <div key={i} style={{
+                  display: 'inline-flex', alignItems: 'baseline', gap: 6, padding: '5px 11px', borderRadius: 20,
+                  background: it.done ? 'rgba(27,67,50,0.10)' : 'var(--surface)',
+                  border: `1px solid ${it.done ? 'rgba(27,67,50,0.35)' : 'var(--border2)'}`,
+                  fontSize: 13, whiteSpace: 'nowrap'
+                }}>
+                  <span style={{ fontWeight: strong('left') ? 800 : 600, color: strong('left') ? '#1B4332' : 'var(--text2)' }}>{it.left}</span>
+                  <span style={{ fontFamily: 'var(--display)', fontWeight: 700, color: it.lead ? '#1B4332' : 'var(--text3)', fontSize: 13 }}>{it.mid}</span>
+                  {it.right !== undefined && (
+                    <span style={{ fontWeight: strong('right') ? 800 : 600, color: strong('right') ? '#1B4332' : 'var(--text2)' }}>{it.right}</span>
+                  )}
+                  {it.done && <span style={{ fontSize: 10, color: '#2F6B4F' }}>✓</span>}
+                </div>
+              )
+            })}
           </div>
+          {summary.length > 0 && (
+            <div style={{ fontSize: 10, color: 'var(--text3)', marginTop: 6 }}>
+              {players.map(p => `${initials[p.id]} = ${p.name}`).join(' · ')}
+            </div>
+          )}
         </div>
       </header>
 
@@ -519,6 +687,18 @@ export default function RoundPage() {
       )}
 
       <main style={{ maxWidth: 800, margin: '0 auto', padding: '16px 12px' }}>
+
+        {isFinalized && (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 14, padding: '10px 14px', borderRadius: 10, background: 'rgba(27,67,50,0.08)', border: '1px solid rgba(27,67,50,0.25)' }}>
+            <div style={{ fontSize: 13, color: '#1B4332' }}>
+              <strong>🔒 Partida finalizada</strong>
+              <span style={{ color: 'var(--text3)' }}> · {new Date(finalizedAt!).toLocaleString('es-CL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · solo lectura</span>
+            </div>
+            <button onClick={() => askAdmin('reopen')} style={{ background: 'transparent', border: '1px solid var(--border2)', borderRadius: 8, padding: '5px 12px', fontSize: 12, color: 'var(--text2)', cursor: 'pointer' }}>
+              Reabrir (admin)
+            </button>
+          </div>
+        )}
 
         {/* ── GROSS (tarjeta bruta) ── */}
         {activeTab === 'card' && (
@@ -576,18 +756,19 @@ export default function RoundPage() {
                             {holeSet.map(h => {
                               const s = getScore(p.id, h.hole_number)
                               const extra = grossHcpStrategy === 'individual'
-                                ? getExtraStrokes(h.handicap, p.handicap, holes.length, hcpPct)
+                                ? getExtraStrokes(h.handicap, p.handicap, holes.length, grossHcpPct)
                                 : grossHcpStrategy === 'relative'
-                                ? getRelativeExtra(h.handicap, p.handicap, allHcpsGross, holes.length, hcpPct)
+                                ? getRelativeExtra(h.handicap, p.handicap, allHcpsGross, holes.length, grossHcpPct)
                                 : 0
                               return (
-                                <td key={h.hole_number} style={{ padding: 3, border: '1px solid var(--border)', background: 'var(--surface)', textAlign: 'center' }}>
+                                <td key={h.hole_number} style={{ padding: 3, border: '1px solid var(--border)', background: extra > 0 ? ADV_CELL_BG : 'var(--surface)', textAlign: 'center' }}>
                                   <div style={{ position: 'relative', width: 34, margin: '0 auto' }}>
                                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 30 }}>
                                       <ScoreBadge strokes={s} par={h.par} extra={extra} />
                                     </div>
-                                    <input type="number" min="1" max="15" value={s || ''} onChange={e => handleScoreChange(p.id, h.hole_number, e.target.value)}
-                                      style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', background: 'transparent', border: 'none', color: 'transparent', textAlign: 'center', fontSize: 13, cursor: 'pointer', outline: 'none', zIndex: 2, MozAppearance: 'textfield' as any }} />
+                                    <input type="number" min="1" max="15" value={s || ''} readOnly={isFinalized} disabled={isFinalized}
+                                      onChange={e => handleScoreChange(p.id, h.hole_number, e.target.value)}
+                                      style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', background: 'transparent', border: 'none', color: 'transparent', textAlign: 'center', fontSize: 13, cursor: isFinalized ? 'default' : 'pointer', outline: 'none', zIndex: 2, MozAppearance: 'textfield' as any }} />
                                   </div>
                                 </td>
                               )
@@ -609,31 +790,39 @@ export default function RoundPage() {
               </div>
               )
             })}
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, paddingTop: 8 }}>
-              {[
-                { label: 'Hoyo en 1', bg: '#C9A227', r: '50%' },
-                { label: 'Eagle o mejor', bg: '#F5D54A', r: '50%' },
-                { label: 'Birdie', bg: '#1B4332', r: 4 },
-                { label: 'Par', bg: '#FFFFFF', border: '1px solid var(--border2)' },
-                { label: 'Bogey', bg: 'rgba(122,46,46,0.1)', border: '1px solid rgba(122,46,46,0.18)' },
-                { label: 'Doble bogey', bg: 'rgba(122,46,46,0.18)', border: '1px solid #7A2E2E' },
-                { label: '+3 o peor', bg: '#F3E2E0', border: '1px solid #7A2E2E', double: true },
-              ].map((l: any) => (
-                <div key={l.label} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, color: 'var(--text3)' }}>
-                  <span style={{ position: 'relative', width: 14, height: 14, display: 'inline-flex' }}>
-                    {l.double && <span style={{ position: 'absolute', inset: -3, border: '1.5px solid #7A2E2E', borderRadius: 5 }} />}
-                    <span style={{ width: 14, height: 14, background: l.bg, borderRadius: l.r || 3, border: l.border }} />
-                  </span>
-                  {l.label}
+            {!isFinalized && allHolesComplete && (
+              <div style={{ marginBottom: 20, padding: 16, borderRadius: 12, background: 'var(--surface)', border: '1px solid #1B4332', textAlign: 'center' }}>
+                <div style={{ fontSize: 13, color: 'var(--text2)', marginBottom: 10 }}>
+                  Se ingresaron los {holes.length} hoyos de todos los jugadores.
                 </div>
-              ))}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, color: 'var(--text3)' }}>
-                <span style={{ position: 'relative', width: 14, height: 14, display: 'inline-flex' }}>
-                  <span style={{ width: 14, height: 14, background: 'var(--surface2)', borderRadius: 3, border: '1px solid var(--border)' }} />
-                  <span style={{ position: 'absolute', top: -3, right: -3, width: 8, height: 8, background: '#1B4332', borderRadius: '50%' }} />
-                </span>
-                Recibe palo(s) de ventaja
+                <button onClick={initiateFinalize} style={{
+                  width: '100%', maxWidth: 360, padding: 14, borderRadius: 10, border: 'none', cursor: 'pointer',
+                  background: '#1B4332', color: '#F7F5EF', fontFamily: 'var(--display)', fontSize: 16, letterSpacing: 2
+                }}>FINALIZAR PARTIDA</button>
               </div>
+            )}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, paddingTop: 8 }}>
+              {(Object.keys(SCORE_STYLES) as ScoreKind[]).map(k => {
+                const l = SCORE_STYLES[k]
+                return (
+                  <div key={k} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, color: 'var(--text3)' }}>
+                    <span style={{ position: 'relative', width: 14, height: 14, display: 'inline-flex' }}>
+                      {l.ring && <span style={{ position: 'absolute', inset: -3, border: `1.5px solid ${l.ring}`, borderRadius: l.radius === '50%' ? '50%' : 5 }} />}
+                      <span style={{ width: 14, height: 14, background: l.bg, borderRadius: l.radius === '50%' ? '50%' : 3 }} />
+                    </span>
+                    {l.label}
+                  </div>
+                )
+              })}
+              {grossHcpStrategy && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, color: 'var(--text3)' }}>
+                  <span style={{ position: 'relative', width: 14, height: 14, display: 'inline-flex' }}>
+                    <span style={{ width: 14, height: 14, background: ADV_CELL_BG, borderRadius: 3, border: '1px solid var(--border)' }} />
+                    <span style={{ position: 'absolute', top: -3, right: -3, width: 9, height: 9, background: '#1B4332', borderRadius: '50%' }} />
+                  </span>
+                  Recibe palo(s) de ventaja{grossHcpLabel ? ` (${grossHcpLabel})` : ''}
+                </div>
+              )}
             </div>
           </>
         )}
@@ -1623,6 +1812,63 @@ export default function RoundPage() {
           <CourseStats courseId={r.course_id} currentRoundId={r.id} />
         )}
       </main>
+
+      {/* FINALIZAR PARTIDA — confirmación con código de 4 dígitos */}
+      {finalizeCode !== null && (
+        <div onClick={cancelFinalize} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: 20 }}>
+          <div onClick={e => e.stopPropagation()} style={{ background: 'var(--surface)', border: '1px solid rgba(27,67,50,0.25)', borderRadius: 14, padding: 24, maxWidth: 380, width: '100%' }}>
+            <div style={{ fontFamily: 'var(--display)', fontSize: 18, letterSpacing: 2, color: '#1B4332', marginBottom: 8 }}>🔒 FINALIZAR PARTIDA</div>
+            <div style={{ fontSize: 13, color: 'var(--text2)', marginBottom: 16, lineHeight: 1.5 }}>
+              Una vez finalizada, la tarjeta <strong>queda guardada y no se puede modificar</strong>.
+              Si fuera necesario volver a editarla, solo el <strong>administrador</strong> puede reabrirla.
+              Para confirmar, escribe el código:
+            </div>
+            <div style={{ background: 'rgba(27,67,50,0.06)', border: '1px solid rgba(27,67,50,0.18)', borderRadius: 10, padding: '14px 16px', textAlign: 'center', marginBottom: 14 }}>
+              <div style={{ fontSize: 10, color: 'var(--text3)', letterSpacing: 2, marginBottom: 4 }}>CÓDIGO</div>
+              <div style={{ fontFamily: 'var(--display)', fontSize: 36, letterSpacing: 8, color: '#1B4332', fontWeight: 700 }}>{finalizeCode}</div>
+            </div>
+            <input type="text" inputMode="numeric" pattern="[0-9]*" maxLength={4} autoFocus value={finalizeInput}
+              onChange={e => { setFinalizeInput(e.target.value.replace(/\D/g, '')); setFinalizeError(null) }}
+              onKeyDown={e => { if (e.key === 'Enter' && finalizeInput.length === 4) confirmFinalize() }}
+              placeholder="Escribe los 4 dígitos"
+              style={{ width: '100%', boxSizing: 'border-box', background: 'rgba(27,42,26,0.04)', border: `1px solid ${finalizeError ? '#7A2E2E' : 'var(--border2)'}`, borderRadius: 8, color: 'var(--text)', padding: '12px 14px', fontSize: 18, letterSpacing: 6, textAlign: 'center', outline: 'none', marginBottom: 4, fontFamily: 'var(--display)' }} />
+            {finalizeError && <div style={{ fontSize: 12, color: '#7A2E2E', marginBottom: 8, lineHeight: 1.4 }}>{finalizeError}</div>}
+            <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
+              <button onClick={cancelFinalize} disabled={finalizing} style={{ flex: 1, padding: '10px 14px', background: 'transparent', border: '1px solid var(--border2)', borderRadius: 8, color: 'var(--text2)', fontSize: 13, cursor: 'pointer' }}>Cancelar</button>
+              <button onClick={confirmFinalize} disabled={finalizing || finalizeInput.length !== 4} style={{
+                flex: 1, padding: '10px 14px', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 700,
+                background: finalizeInput.length === 4 ? '#1B4332' : 'rgba(27,67,50,0.18)',
+                color: finalizeInput.length === 4 ? '#F7F5EF' : '#8B9285',
+                cursor: finalizeInput.length === 4 ? 'pointer' : 'not-allowed'
+              }}>{finalizing ? 'Finalizando…' : 'Finalizar y guardar'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CLAVE DE ADMINISTRADOR — reabrir o borrar una partida finalizada */}
+      {adminFor !== null && (
+        <div onClick={() => setAdminFor(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: 20 }}>
+          <div onClick={e => e.stopPropagation()} style={{ background: 'var(--surface)', border: '1px solid var(--border2)', borderRadius: 14, padding: 24, maxWidth: 360, width: '100%' }}>
+            <div style={{ fontFamily: 'var(--display)', fontSize: 16, letterSpacing: 1, marginBottom: 8 }}>CLAVE DE ADMINISTRADOR</div>
+            <div style={{ fontSize: 13, color: 'var(--text2)', marginBottom: 14, lineHeight: 1.5 }}>
+              {adminFor === 'reopen'
+                ? 'La partida está finalizada. Para reabrirla y permitir cambios, ingresa la clave de administrador.'
+                : 'La partida está finalizada. Para borrarla, ingresa la clave de administrador.'}
+            </div>
+            <input type="password" inputMode="numeric" autoFocus value={adminPin}
+              onChange={e => { setAdminPin(e.target.value); setAdminError(null) }}
+              onKeyDown={e => { if (e.key === 'Enter') submitAdminPin() }}
+              placeholder="Clave"
+              style={{ width: '100%', boxSizing: 'border-box', background: 'rgba(27,42,26,0.04)', border: `1px solid ${adminError ? '#7A2E2E' : 'var(--border2)'}`, borderRadius: 8, color: 'var(--text)', padding: '12px 14px', fontSize: 18, textAlign: 'center', outline: 'none' }} />
+            {adminError && <div style={{ fontSize: 12, color: '#7A2E2E', marginTop: 6 }}>{adminError}</div>}
+            <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
+              <button onClick={() => setAdminFor(null)} style={{ flex: 1, padding: '10px', borderRadius: 8, background: 'transparent', border: '1px solid var(--border2)', color: 'var(--text2)', fontSize: 13, cursor: 'pointer' }}>Cancelar</button>
+              <button onClick={submitAdminPin} style={{ flex: 1, padding: '10px', borderRadius: 8, background: '#1B4332', border: 'none', color: '#F1EEE4', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>Continuar</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* DELETE CONFIRMATION MODAL */}
       {deleteCode !== null && (

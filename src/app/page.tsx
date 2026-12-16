@@ -158,6 +158,7 @@ export default function Home() {
                         <div style={{ fontSize: 12, color: 'var(--text3)' }}>
                           {new Date(r.date + 'T00:00:00').toLocaleDateString('es-CL', { day: 'numeric', month: 'long', year: 'numeric' })}
                           {' · '}{r.holes_played} hoyos
+                          {(r as any).finalized_at && <span style={{ color: '#1B4332', fontWeight: 600 }}>{' · '}🔒 Finalizada</span>}
                         </div>
                       </div>
                       <div style={{
