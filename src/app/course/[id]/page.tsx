@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { supabase, Course, Hole } from '@/lib/supabase'
 import TopBar from '@/components/TopBar'
 import CourseStats from '@/components/CourseStats'
+import { HcpInput, HcpMessages, checkHandicaps } from '@/components/HcpInput'
 import { isAdminUnlocked, tryUnlockAdmin } from '@/lib/admin'
 
 export default function CourseDetail() {
@@ -59,7 +60,10 @@ export default function CourseDetail() {
     setHoles(prev => prev.map((h, i) => i === idx ? { ...h, [field]: val } : h))
   }
 
+  const hcp = checkHandicaps(holes)
+
   const handleSave = async () => {
+    if (!hcp.ok) return
     setSaving(true)
     await Promise.all(holes.map(h =>
       supabase.from('holes').update({ par: h.par, handicap: h.handicap }).eq('id', h.id!)
@@ -113,7 +117,8 @@ export default function CourseDetail() {
                 course.club && <p style={{ fontSize: 13, color: 'var(--text3)' }}>{course.club}</p>
               )}
             </div>
-            <button onClick={() => editing ? handleSave() : setEditing(true)} style={{
+            <button onClick={() => editing ? handleSave() : setEditing(true)} disabled={editing && (saving || !hcp.ok)} style={{
+              opacity: editing && !hcp.ok ? 0.5 : 1,
               padding: '8px 16px', borderRadius: 8,
               background: editing ? '#1B4332' : 'transparent',
               border: editing ? 'none' : '1px solid var(--border2)',
@@ -164,15 +169,17 @@ export default function CourseDetail() {
                 <span style={{ color: 'var(--text)', fontWeight: 600 }}>{h.par}</span>
               )}
               {editing ? (
-                <input type="number" min={1} max={holes.length} value={h.handicap}
-                  onChange={e => updateHole(i, 'handicap', parseInt(e.target.value) || 1)}
-                  style={{ ...inputStyle, width: 'auto' }} />
+                <HcpInput holeNumber={h.hole_number} value={h.handicap} invalid={hcp.invalid(h.handicap)}
+                  onChange={v => updateHole(i, 'handicap', v)}
+                  style={{ ...inputStyle, width: 72, textAlign: 'center' }} />
               ) : (
                 <span style={{ color: 'var(--text3)' }}>{h.handicap}</span>
               )}
             </div>
           ))}
         </div>
+
+        {editing && hcp.messages.length > 0 && <div style={{ marginTop: 14 }}><HcpMessages messages={hcp.messages} /></div>}
 
         {/* Histórico por hoyo de la cancha */}
         <div style={{ marginTop: 24 }}>

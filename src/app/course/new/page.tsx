@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import TopBar from '@/components/TopBar'
+import { HcpInput, HcpMessages, checkHandicaps } from '@/components/HcpInput'
 import { supabase } from '@/lib/supabase'
 
 const inputStyle = {
@@ -39,7 +40,7 @@ export default function NewCourse() {
     Array.from({ length: 18 }, (_, i) => ({
       hole_number: i + 1,
       par: 4,
-      handicap: i + 1
+      handicap: 0 // vacía: se digita desde la tarjeta del club
     }))
   )
   const [saving, setSaving] = useState(false)
@@ -50,7 +51,7 @@ export default function NewCourse() {
     setHoles(Array.from({ length: n }, (_, i) => ({
       hole_number: i + 1,
       par: holes[i]?.par ?? 4,
-      handicap: holes[i]?.handicap ?? (i + 1)
+      handicap: holes[i]?.handicap ?? 0
     })))
   }
 
@@ -58,9 +59,11 @@ export default function NewCourse() {
     setHoles(prev => prev.map((h, i) => i === idx ? { ...h, [field]: val } : h))
   }
 
+  const hcp = checkHandicaps(holes)
+  const canSave = !saving && !!name.trim() && (courseType !== 'loop' || !!loopLabel.trim()) && hcp.ok
+
   const handleSave = async () => {
-    if (!name.trim()) return
-    if (courseType === 'loop' && !loopLabel.trim()) return
+    if (!canSave) return
     setSaving(true)
     const { data: course, error } = await supabase
       .from('courses')
@@ -175,25 +178,26 @@ export default function NewCourse() {
               >
                 {[3, 4, 5].map(p => <option key={p} value={p}>{p}</option>)}
               </select>
-              <input
-                type="number" min={1} max={holesCount}
-                value={h.handicap}
-                onChange={e => updateHole(i, 'handicap', parseInt(e.target.value) || 1)}
-                style={{ ...inputStyle, width: 'auto', padding: '6px 10px' }}
+              <HcpInput
+                holeNumber={h.hole_number} value={h.handicap} invalid={hcp.invalid(h.handicap)}
+                onChange={v => updateHole(i, 'handicap', v)}
+                style={{ ...inputStyle, width: 72, padding: '6px 10px', textAlign: 'center' }}
               />
             </div>
           ))}
         </div>
 
+        {hcp.messages.length > 0 && <div style={{ marginBottom: 14 }}><HcpMessages messages={hcp.messages} /></div>}
+
         <button
           onClick={handleSave}
-          disabled={saving || !name.trim() || (courseType === 'loop' && !loopLabel.trim())}
+          disabled={!canSave}
           style={{
             width: '100%', padding: '14px',
-            background: saving || !name.trim() || (courseType === 'loop' && !loopLabel.trim()) ? 'var(--border)' : '#1B4332',
-            color: saving || !name.trim() || (courseType === 'loop' && !loopLabel.trim()) ? 'var(--text3)' : '#F1EEE4',
+            background: canSave ? '#1B4332' : 'var(--border)',
+            color: canSave ? '#F1EEE4' : 'var(--text3)',
             border: 'none', borderRadius: 10,
-            fontSize: 16, fontWeight: 700, cursor: saving ? 'wait' : 'pointer',
+            fontSize: 16, fontWeight: 700, cursor: saving ? 'wait' : canSave ? 'pointer' : 'not-allowed',
             fontFamily: 'var(--display)', letterSpacing: 2
           }}
         >
