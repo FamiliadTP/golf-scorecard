@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "Golf Tralcán",
+  "short_name": "Golf Tralcán",
+  "description": "Tarjeta de golf de la cancha Golf Tralcán",
+  "lang": "es-CL",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#1E4632",
+  "theme_color": "#1E4632",
+  "icons": [
+    { "src": "/tralcan-app/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/tralcan-app/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/tralcan-app/icon-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

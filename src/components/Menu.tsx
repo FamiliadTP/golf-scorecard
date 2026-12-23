@@ -1,6 +1,8 @@
 'use client'
 import { useState } from 'react'
 import Link from 'next/link'
+import { useTralcan } from '@/components/Site'
+import { TRALCAN_COURSE_ID } from '@/lib/site'
 
 const LINKS = [
   { href: '/', label: 'Inicio', icon: '🏠' },
@@ -11,7 +13,14 @@ const LINKS = [
   { href: '/archive', label: 'Partidas anteriores', icon: '📁' },
 ]
 
+// En Golf Tralcán la cancha es una sola: no se crean ni se eligen campos.
+const TRALCAN_LINKS = [
+  ...LINKS.filter(l => !l.href.startsWith('/course')),
+  { href: `/course/${TRALCAN_COURSE_ID}`, label: 'La cancha', icon: '🏌️' },
+]
+
 export default function Menu() {
+  const links = useTralcan() ? TRALCAN_LINKS : LINKS
   const [open, setOpen] = useState(false)
 
   return (
@@ -52,7 +61,7 @@ export default function Menu() {
                 fontSize: 22, cursor: 'pointer', lineHeight: 1
               }}>✕</button>
             </div>
-            {LINKS.map(l => (
+            {links.map(l => (
               <Link key={l.href} href={l.href} onClick={() => setOpen(false)} style={{
                 display: 'flex', alignItems: 'center', gap: 12,
                 padding: '12px 12px', borderRadius: 8,

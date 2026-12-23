@@ -5,6 +5,8 @@ import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { supabase, Round, RoundPlayer, Score, Hole, Course } from '@/lib/supabase'
 import TopBar from '@/components/TopBar'
+import { useTralcan } from '@/components/Site'
+import { belongsHere } from '@/lib/site'
 import CourseStats from '@/components/CourseStats'
 import { isAdminUnlocked, tryUnlockAdmin } from '@/lib/admin'
 import {
@@ -165,6 +167,7 @@ function IndividualResultCard({ p1, p2, match, stroke, pi1, pi2 }: any) {
 export default function RoundPage() {
   const { id } = useParams<{ id: string }>()
   const router = useRouter()
+  const tralcan = useTralcan()
   const [round, setRound] = useState<Round | null>(null)
   const [players, setPlayers] = useState<RoundPlayer[]>([])
   const [scores, setScores] = useState<Score[]>([])
@@ -185,6 +188,7 @@ export default function RoundPage() {
     async function load() {
       const { data: r } = await supabase.from('rounds').select('*, course:courses!course_id(*, holes(*))').eq('id', id).single()
       if (!r) return
+      if (!belongsHere((r as any).course_id, tralcan)) { router.replace('/'); return }
       const { data: p } = await supabase.from('round_players').select('*').eq('round_id', id).order('position')
       const { data: s } = await supabase.from('scores').select('*').eq('round_id', id)
       setRound(r as any)
@@ -205,7 +209,7 @@ export default function RoundPage() {
       setLoading(false)
     }
     load()
-  }, [id])
+  }, [id, tralcan, router])
 
   // Al abrir la tarjeta, llevar la vista (scroll horizontal + vertical) hasta la
   // columna del hoyo de salida, para que quien anota parta directamente ahí.
@@ -727,6 +731,7 @@ export default function RoundPage() {
                           }}>
                             <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text2)' }}>{h.hole_number}</div>
                             <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text3)' }}>P{h.par}</div><div style={{ fontSize: 11, fontWeight: 700, color: '#1B4332' }}>V{h.handicap}</div>
+                            {h.yards ? <div style={{ fontSize: 10, color: 'var(--text2)' }}>{h.yards} yd</div> : null}
                             {isStart && <div style={{ fontSize: 9, fontWeight: 700, color: '#B8935A', letterSpacing: 0.5, marginTop: 1 }}>SALIDA</div>}
                           </th>
                           )

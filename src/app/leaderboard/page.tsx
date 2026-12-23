@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import TopBar from '@/components/TopBar'
 import { supabase } from '@/lib/supabase'
+import { useTralcan } from '@/components/Site'
+import { scopeRounds } from '@/lib/site'
 
 interface Comp {
   key: string
@@ -15,13 +17,14 @@ interface Comp {
 }
 
 export default function LeaderboardIndex() {
+  const tralcan = useTralcan()
   const [comps, setComps] = useState<Comp[]>([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     async function load() {
-      const { data } = await supabase.from('rounds')
-        .select('*, course:courses!course_id(name)')
+      const { data } = await scopeRounds(supabase.from('rounds')
+        .select('*, course:courses!course_id(name)'), tralcan)
         .eq('mode', 'stroke_grupal').eq('grupal', true)
         .order('created_at', { ascending: false }).limit(300)
       const map = new Map<string, Comp>()
@@ -40,7 +43,7 @@ export default function LeaderboardIndex() {
       setLoading(false)
     }
     load()
-  }, [])
+  }, [tralcan])
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg)' }}>

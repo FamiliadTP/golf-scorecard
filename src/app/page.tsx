@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { supabase, Round, Course } from '@/lib/supabase'
 import Menu from '@/components/Menu'
+import { useTralcan, TralcanLogo } from '@/components/Site'
+import { scopeRounds, scopeCourses } from '@/lib/site'
 
 const todayStr = () => {
   const d = new Date()
@@ -31,7 +33,29 @@ const MODE_COLORS: Record<string, string> = {
   stroke_grupal: '#2B5F7A'
 }
 
+// Portada de Golf Tralcán: misma identidad que los letreros de la cancha.
+function TralcanHeader() {
+  return (
+    <header style={{ background: '#1E4632', color: '#FFFFFF', padding: 'calc(20px + env(safe-area-inset-top)) 20px 24px' }}>
+      <div style={{ maxWidth: 640, margin: '0 auto' }}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <div style={{ background: '#F7F5EF', borderRadius: 10 }}><Menu /></div>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 16, margin: '6px 0 22px' }}>
+          <TralcanLogo size={92} />
+          <h1 style={{ fontFamily: "'Amatic SC', var(--display)", fontWeight: 700, fontSize: 'clamp(42px, 13vw, 68px)', letterSpacing: 2, lineHeight: 1 }}>GOLF TRALCÁN</h1>
+        </div>
+        <Link href="/round/new" style={{
+          display: 'block', textAlign: 'center', background: '#FFFFFF', color: '#1E4632',
+          padding: '14px 20px', borderRadius: 10, fontWeight: 700, fontSize: 16
+        }}>Nueva Partida</Link>
+      </div>
+    </header>
+  )
+}
+
 export default function Home() {
+  const tralcan = useTralcan()
   const [rounds, setRounds] = useState<(Round & { course: Course })[]>([])
   const [courses, setCourses] = useState<Course[]>([])
   const [loading, setLoading] = useState(true)
@@ -39,20 +63,20 @@ export default function Home() {
   useEffect(() => {
     async function load() {
       const [{ data: r }, { data: c }] = await Promise.all([
-        supabase.from('rounds').select('*, course:courses!course_id(*)').order('created_at', { ascending: false }).limit(300),
-        supabase.from('courses').select('*').order('name')
+        scopeRounds(supabase.from('rounds').select('*, course:courses!course_id(*)'), tralcan).order('created_at', { ascending: false }).limit(300),
+        scopeCourses(supabase.from('courses').select('*'), tralcan).order('name')
       ])
       setRounds((r || []) as any)
       setCourses((c || []) as any)
       setLoading(false)
     }
     load()
-  }, [])
+  }, [tralcan])
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg)' }}>
       {/* Header */}
-      <header style={{
+      {tralcan ? <TralcanHeader /> : <header style={{
         background: 'linear-gradient(135deg, #EDEAD8 0%, #F1EEE4 100%)',
         borderBottom: '1px solid var(--border)',
         padding: '28px 20px 24px',
@@ -107,7 +131,7 @@ export default function Home() {
             }}>🏌️ Mis Campos ({courses.length})</Link>
           </div>
         </div>
-      </header>
+      </header>}
 
       <main style={{ maxWidth: 640, margin: '0 auto', padding: '24px 16px' }}>
         {(() => {
@@ -125,6 +149,12 @@ export default function Home() {
 
               {loading && (
                 <div style={{ textAlign: 'center', padding: 40, color: 'var(--text3)' }}>Cargando…</div>
+              )}
+
+              {tralcan && !loading && courses.length === 0 && (
+                <p role="alert" style={{ marginBottom: 12, padding: '12px 14px', borderRadius: 10, background: 'rgba(122,46,46,0.06)', border: '1px solid rgba(122,46,46,0.2)', color: '#7A2E2E', fontSize: 13 }}>
+                  No se pudo cargar la cancha. Revisa la conexión; si es la primera vez, falta ejecutar «supabase-tralcan.sql» en Supabase.
+                </p>
               )}
 
               {!loading && todayRounds.length === 0 && (

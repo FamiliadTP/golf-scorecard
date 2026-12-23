@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import TopBar from '@/components/TopBar'
+import { useTralcan } from '@/components/Site'
+import { scopeCourses, belongsHere, TRALCAN_COURSE_ID } from '@/lib/site'
 import { supabase, Course, GameMode, Round, RoundPlayer } from '@/lib/supabase'
 
 const PLAYER_COLORS = ['#1B4332', '#B8935A', '#6B5B95', '#7A2E2E']
@@ -62,6 +64,7 @@ interface EditPlayer { id: string; name: string; handicap: number; team: number;
 export default function EditRound() {
   const { id } = useParams<{ id: string }>()
   const router = useRouter()
+  const tralcan = useTralcan()
   const [courses, setCourses] = useState<Course[]>([])
   const [round, setRound] = useState<Round | null>(null)
   const [courseId, setCourseId] = useState('')
@@ -89,11 +92,11 @@ export default function EditRound() {
     if (!id) return
     async function load() {
       const [{ data: c }, { data: r }, { data: p }] = await Promise.all([
-        supabase.from('courses').select('*, holes(*)'),
+        scopeCourses(supabase.from('courses').select('*, holes(*)'), tralcan),
         supabase.from('rounds').select('*').eq('id', id).single(),
         supabase.from('round_players').select('*').eq('round_id', id).order('position'),
       ])
-      if (!r) { router.push('/'); return }
+      if (!r || !belongsHere((r as any).course_id, tralcan)) { router.push('/'); return }
       const sortedCourses = [...((c || []) as any[])].sort((a, b) => (a.club || a.name).localeCompare(b.club || b.name, 'es'))
       setCourses(sortedCourses as any)
       setRound(r as any)
@@ -119,7 +122,7 @@ export default function EditRound() {
       setLoading(false)
     }
     load()
-  }, [id, router])
+  }, [id, router, tralcan])
 
   const updatePlayer = (i: number, field: keyof EditPlayer, val: any) =>
     setPlayers(prev => prev.map((p, idx) => idx === i ? { ...p, [field]: val } : p))
@@ -155,6 +158,8 @@ export default function EditRound() {
     if (!isValid() || saving) return
     setSaving(true)
     const update: any = { course_id: courseId, holes_played: holesPlayed, start_hole: startHole > holesPlayed ? 1 : startHole, group_name: groupName.trim() || null, date }
+    // Tralcán tiene 9 hoyos: jugar 18 es dar dos vueltas a la misma cancha.
+    if (tralcan) update.second_course_id = holesPlayed === 18 ? TRALCAN_COURSE_ID : null
     if (['stroke', 'matchplay_individual', 'matchplay_dobles', 'bismarck', 'mejor_peor_suma', 'stroke_grupal'].includes(mode)) {
       update.hcp_pct = hcpPct
     }
@@ -225,12 +230,12 @@ export default function EditRound() {
         <section style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 20 }}>
           <h2 style={{ fontFamily: 'var(--display)', fontSize: 14, letterSpacing: 2, color: 'var(--text3)', marginBottom: 14 }}>CAMPO</h2>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div>
+            {!tralcan && <div>
               <label style={{ fontSize: 11, color: 'var(--text3)', letterSpacing: 1, display: 'block', marginBottom: 6 }}>CAMPO</label>
               <select value={courseId} onChange={e => setCourseId(e.target.value)} style={{ ...inp, color: '#22301F' }}>
                 {courses.map(c => <option key={c.id} value={c.id} style={{ background: '#EDEAD8', color: '#22301F' }}>{(c as any).club || c.name}{(c as any).loop_label ? ` · ${(c as any).loop_label}` : ''}</option>)}
               </select>
-            </div>
+            </div>}
             <div>
               <label style={{ fontSize: 11, color: 'var(--text3)', letterSpacing: 1, display: 'block', marginBottom: 6 }}>NOMBRE DEL GRUPO (opcional)</label>
               <input type="text" value={groupName} onChange={e => setGroupName(e.target.value)} placeholder="Ej: Cuarteto de Pedro, Grupo 2…" maxLength={40} style={inp} />

@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import TopBar from '@/components/TopBar'
+import { useTralcan } from '@/components/Site'
+import { scopeCourses, TRALCAN_COURSE_ID } from '@/lib/site'
 import { supabase, Course, GameMode, Player } from '@/lib/supabase'
 
 // Fecha local del dispositivo (no UTC): toISOString() convierte a UTC y puede
@@ -79,6 +81,7 @@ function ModeSelector({ value, onChange, label }: { value: 'stroke' | 'matchplay
 
 export default function NewRound() {
   const router = useRouter()
+  const tralcan = useTralcan()
   const [courses, setCourses] = useState<Course[]>([])
   const [courseId, setCourseId] = useState('')
   const [secondCourseId, setSecondCourseId] = useState('')
@@ -108,13 +111,15 @@ export default function NewRound() {
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    supabase.from('courses').select('*, holes(*)').then(({ data: c }) => {
+    scopeCourses(supabase.from('courses').select('*, holes(*)'), tralcan).then(({ data: c }) => {
       const sorted = [...(c || [])].sort((a: any, b: any) =>
         (a.club || a.name).localeCompare(b.club || b.name, 'es'))
       setCourses(sorted as any)
       // No se preselecciona ningún campo: el jugador debe elegirlo explícitamente.
+      // En Golf Tralcán hay una sola cancha, así que viene elegida.
+      if (tralcan && sorted.length) setCourseId(TRALCAN_COURSE_ID)
     })
-  }, [])
+  }, [tralcan])
 
   const isStroke = mode === 'stroke'
   const isStrokeLike = mode === 'stroke' || mode === 'stroke_grupal'
@@ -373,17 +378,19 @@ export default function NewRound() {
             {courses.length === 0 ? (
               <div style={{ textAlign: 'center', padding: 20, color: 'var(--text3)' }}>
                 <p>No hay campos guardados.</p>
-                <Link href="/course/new" style={{ color: '#1B4332', fontWeight: 600 }}>Crear campo →</Link>
+                {!tralcan && <Link href="/course/new" style={{ color: '#1B4332', fontWeight: 600 }}>Crear campo →</Link>}
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                <div>
+                {tralcan ? (
+                  <div style={{ fontSize: 17, fontWeight: 600 }}>Golf Tralcán</div>
+                ) : <div>
                   <label style={lbl}>CAMPO</label>
                   <select value={courseId} onChange={e => { setCourseId(e.target.value); const c = courses.find(c => c.id === e.target.value); if (c) setHolesPlayed((c as any).holes_count || 18) }} style={{ ...inp, color: '#22301F' }}>
                     <option value="" disabled style={{ background: '#EDEAD8', color: '#8B9285' }}>Selecciona un campo…</option>
                     {courses.map(c => <option key={c.id} value={c.id} style={{ background: '#EDEAD8', color: '#22301F' }}>{courseLabel(c)}</option>)}
                   </select>
-                </div>
+                </div>}
 
                 {isNineType && (
                   <div>
@@ -401,7 +408,7 @@ export default function NewRound() {
                   </div>
                 )}
 
-                {isNineType && playTwoLoops && (
+                {isNineType && playTwoLoops && !tralcan && (
                   <div>
                     <label style={lbl}>SEGUNDA VUELTA</label>
                     <select value={secondCourseId} onChange={e => setSecondCourseId(e.target.value)} style={{ ...inp, color: '#22301F' }}>

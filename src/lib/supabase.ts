@@ -36,6 +36,7 @@ export interface Hole {
   hole_number: number
   par: number
   handicap: number
+  yards?: number | null
 }
 
 export interface Round {

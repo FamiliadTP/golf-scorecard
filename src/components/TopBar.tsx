@@ -2,9 +2,11 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import Menu from './Menu'
+import { useTralcan, TralcanLogo } from './Site'
 
 export default function TopBar({ title }: { title?: string }) {
   const router = useRouter()
+  const tralcan = useTralcan()
   return (
     <header style={{ background: 'var(--surface)', borderBottom: '1px solid var(--border)', padding: '12px 16px' }}>
       <div style={{ maxWidth: 800, margin: '0 auto', display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -17,10 +19,10 @@ export default function TopBar({ title }: { title?: string }) {
         <Link href="/" aria-label="Inicio" style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}>
           <div style={{
             width: 32, height: 32, borderRadius: '50%',
-            background: 'linear-gradient(135deg, #1B4332, #2F6B4F)',
+            background: tralcan ? '#1E4632' : 'linear-gradient(135deg, #1B4332, #2F6B4F)',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             fontSize: 16, flexShrink: 0
-          }}>⛳</div>
+          }}>{tralcan ? <TralcanLogo size={21} /> : '⛳'}</div>
           {title && <span style={{ fontFamily: 'var(--display)', fontSize: 18, letterSpacing: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{title}</span>}
         </Link>
         <Menu />

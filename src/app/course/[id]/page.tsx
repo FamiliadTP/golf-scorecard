@@ -5,6 +5,8 @@ import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { supabase, Course, Hole } from '@/lib/supabase'
 import TopBar from '@/components/TopBar'
+import { useTralcan } from '@/components/Site'
+import { belongsHere } from '@/lib/site'
 import CourseStats from '@/components/CourseStats'
 import { HcpInput, HcpMessages, checkHandicaps } from '@/components/HcpInput'
 import { isAdminUnlocked, tryUnlockAdmin } from '@/lib/admin'
@@ -12,6 +14,9 @@ import { isAdminUnlocked, tryUnlockAdmin } from '@/lib/admin'
 export default function CourseDetail() {
   const { id } = useParams<{ id: string }>()
   const router = useRouter()
+  const tralcan = useTralcan()
+  // En Tralcán entran visitas: editar la cancha pide la clave de administrador.
+  const [pinFor, setPinFor] = useState<'delete' | 'edit'>('delete')
   const [course, setCourse] = useState<Course | null>(null)
   const [holes, setHoles] = useState<Hole[]>([])
   const [editing, setEditing] = useState(false)
@@ -23,14 +28,20 @@ export default function CourseDetail() {
   const [deleting, setDeleting] = useState(false)
   const [delError, setDelError] = useState<string | null>(null)
 
+  const startEdit = () => {
+    if (!tralcan || isAdminUnlocked()) { setEditing(true); return }
+    setPinFor('edit'); setPinInput(''); setPinError(false); setDelStep('pin')
+  }
   const startDelete = () => {
     setDelError(null)
+    setPinFor('delete')
     if (isAdminUnlocked()) setDelStep('confirm')
     else { setPinInput(''); setPinError(false); setDelStep('pin') }
   }
   const submitPin = () => {
-    if (tryUnlockAdmin(pinInput.trim())) setDelStep('confirm')
-    else setPinError(true)
+    if (!tryUnlockAdmin(pinInput.trim())) { setPinError(true); return }
+    if (pinFor === 'edit') { setDelStep('idle'); setEditing(true) }
+    else setDelStep('confirm')
   }
   const confirmDelete = async () => {
     setDeleting(true); setDelError(null)
@@ -48,15 +59,16 @@ export default function CourseDetail() {
     supabase.from('courses').select('*, holes(*)')
       .eq('id', id).single()
       .then(({ data }) => {
+        if (data && !belongsHere((data as any).id, tralcan)) { router.replace('/'); return }
         if (data) {
           setCourse(data as any)
           const sorted = [...(data.holes || [])].sort((a: any, b: any) => a.hole_number - b.hole_number)
           setHoles(sorted as any)
         }
       })
-  }, [id])
+  }, [id, tralcan, router])
 
-  const updateHole = (idx: number, field: 'par' | 'handicap', val: number) => {
+  const updateHole = (idx: number, field: 'par' | 'handicap' | 'yards', val: number) => {
     setHoles(prev => prev.map((h, i) => i === idx ? { ...h, [field]: val } : h))
   }
 
@@ -66,7 +78,7 @@ export default function CourseDetail() {
     if (!hcp.ok) return
     setSaving(true)
     await Promise.all(holes.map(h =>
-      supabase.from('holes').update({ par: h.par, handicap: h.handicap }).eq('id', h.id!)
+      supabase.from('holes').update({ par: h.par, handicap: h.handicap, ...(tralcan ? { yards: h.yards || null } : {}) }).eq('id', h.id!)
     ))
     if (course) {
       await supabase.from('courses').update({ name: course.name, club: course.club }).eq('id', id)
@@ -97,7 +109,7 @@ export default function CourseDetail() {
         <div style={{ maxWidth: 640, margin: '0 auto' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
             <div style={{ flex: 1 }}>
-              {editing ? (
+              {editing && !tralcan ? (
                 <input
                   style={{ ...inputStyle, fontSize: 18, fontWeight: 600, width: '100%' }}
                   value={course.name}
@@ -106,7 +118,7 @@ export default function CourseDetail() {
               ) : (
                 <h1 style={{ fontFamily: 'var(--display)', fontSize: 26, letterSpacing: 1 }}>{course.name}</h1>
               )}
-              {editing ? (
+              {editing && !tralcan ? (
                 <input
                   style={{ ...inputStyle, fontSize: 13, marginTop: 6, width: '100%' }}
                   value={course.club || ''}
@@ -114,10 +126,10 @@ export default function CourseDetail() {
                   placeholder="Club"
                 />
               ) : (
-                course.club && <p style={{ fontSize: 13, color: 'var(--text3)' }}>{course.club}</p>
+                course.club && course.club !== course.name && <p style={{ fontSize: 13, color: 'var(--text3)' }}>{course.club}</p>
               )}
             </div>
-            <button onClick={() => editing ? handleSave() : setEditing(true)} disabled={editing && (saving || !hcp.ok)} style={{
+            <button onClick={() => editing ? handleSave() : startEdit()} disabled={editing && (saving || !hcp.ok)} style={{
               opacity: editing && !hcp.ok ? 0.5 : 1,
               padding: '8px 16px', borderRadius: 8,
               background: editing ? '#1B4332' : 'transparent',
@@ -143,17 +155,17 @@ export default function CourseDetail() {
           borderRadius: 12, overflow: 'hidden'
         }}>
           <div style={{
-            display: 'grid', gridTemplateColumns: '48px 1fr 1fr',
+            display: 'grid', gridTemplateColumns: tralcan ? '48px 1fr 1fr 1fr' : '48px 1fr 1fr',
             background: 'var(--surface2)', borderBottom: '1px solid var(--border)',
             padding: '8px 16px', gap: 8
           }}>
-            {['HOYO', 'PAR', 'HCP'].map(h => (
+            {(tralcan ? ['HOYO', 'PAR', 'VENTAJA', 'YARDAS'] : ['HOYO', 'PAR', 'HCP']).map(h => (
               <span key={h} style={{ fontSize: 11, color: 'var(--text3)', letterSpacing: 1 }}>{h}</span>
             ))}
           </div>
           {holes.map((h, i) => (
             <div key={i} style={{
-              display: 'grid', gridTemplateColumns: '48px 1fr 1fr',
+              display: 'grid', gridTemplateColumns: tralcan ? '48px 1fr 1fr 1fr' : '48px 1fr 1fr',
               padding: '8px 16px', gap: 8,
               borderBottom: i < holes.length - 1 ? '1px solid var(--border)' : 'none',
               background: i % 2 === 0 ? 'transparent' : 'rgba(27,42,26,0.02)',
@@ -175,8 +187,25 @@ export default function CourseDetail() {
               ) : (
                 <span style={{ color: 'var(--text3)' }}>{h.handicap}</span>
               )}
+              {tralcan && (editing ? (
+                <input type="text" inputMode="numeric" maxLength={3} autoComplete="off" placeholder="–"
+                  aria-label={`Yardas del hoyo ${h.hole_number}`} value={h.yards ? String(h.yards) : ''}
+                  onFocus={e => e.target.select()}
+                  onChange={e => updateHole(i, 'yards', parseInt(e.target.value.replace(/\D/g, '')) || 0)}
+                  style={{ ...inputStyle, width: 72, textAlign: 'center' }} />
+              ) : (
+                <span style={{ color: 'var(--text2)' }}>{h.yards || '–'}</span>
+              ))}
             </div>
           ))}
+          {tralcan && holes.length > 0 && (
+            <div style={{ display: 'grid', gridTemplateColumns: '48px 1fr 1fr 1fr', padding: '10px 16px', gap: 8, background: 'var(--surface2)', borderTop: '1px solid var(--border)', fontWeight: 700 }}>
+              <span style={{ fontSize: 12 }}>Total</span>
+              <span>{holes.reduce((a, h) => a + h.par, 0)}</span>
+              <span />
+              <span>{holes.reduce((a, h) => a + (h.yards || 0), 0).toLocaleString('es-CL')}</span>
+            </div>
+          )}
         </div>
 
         {editing && hcp.messages.length > 0 && <div style={{ marginTop: 14 }}><HcpMessages messages={hcp.messages} /></div>}
@@ -187,7 +216,7 @@ export default function CourseDetail() {
         </div>
 
         {/* Zona de peligro — borrar campo (solo admin) */}
-        <div style={{ marginTop: 24, paddingTop: 16, borderTop: '1px solid var(--border)' }}>
+        {!tralcan && <div style={{ marginTop: 24, paddingTop: 16, borderTop: '1px solid var(--border)' }}>
           {delError && (
             <div style={{ marginBottom: 12, padding: '10px 12px', borderRadius: 8, background: 'rgba(122,46,46,0.06)', border: '1px solid rgba(122,46,46,0.15)', fontSize: 12, color: '#7A2E2E' }}>{delError}</div>
           )}
@@ -197,7 +226,7 @@ export default function CourseDetail() {
             color: '#7A2E2E', borderRadius: 8, padding: '9px 16px', fontSize: 13, fontWeight: 600, cursor: 'pointer'
           }}>🗑️ Eliminar campo</button>
           <p style={{ fontSize: 11, color: 'var(--text3)', marginTop: 8 }}>Requiere clave de administrador.</p>
-        </div>
+        </div>}
       </main>
 
       {/* Modal: clave de admin */}
@@ -205,7 +234,7 @@ export default function CourseDetail() {
         <div onClick={() => setDelStep('idle')} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: 20 }}>
           <div onClick={e => e.stopPropagation()} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: 22, maxWidth: 320, width: '100%' }}>
             <h3 style={{ fontFamily: 'var(--display)', fontSize: 16, letterSpacing: 1, marginBottom: 10 }}>CLAVE DE ADMINISTRADOR</h3>
-            <p style={{ fontSize: 12, color: 'var(--text3)', marginBottom: 14 }}>Ingresa la clave para poder borrar campos en esta sesión.</p>
+            <p style={{ fontSize: 12, color: 'var(--text3)', marginBottom: 14 }}>{pinFor === 'edit' ? 'Ingresa la clave para modificar pares, ventajas y yardas.' : 'Ingresa la clave para poder borrar campos en esta sesión.'}</p>
             <input
               type="password" inputMode="numeric" autoFocus value={pinInput}
               onChange={e => { setPinInput(e.target.value); setPinError(false) }}

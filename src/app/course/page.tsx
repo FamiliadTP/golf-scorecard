@@ -1,5 +1,6 @@
 'use client'
 export const dynamic = 'force-dynamic'
+import { scopeCourses } from '@/lib/site'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { supabase, Course } from '@/lib/supabase'
@@ -10,7 +11,7 @@ export default function CoursesPage() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    supabase.from('courses').select('*, holes(*)').order('name')
+    scopeCourses(supabase.from('courses').select('*, holes(*)'), false).order('name')
       .then(({ data }) => {
         setCourses((data || []) as any)
         setLoading(false)

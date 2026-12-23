@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { supabase, Round, Course } from '@/lib/supabase'
 import Menu from '@/components/Menu'
+import { useTralcan } from '@/components/Site'
+import { scopeRounds } from '@/lib/site'
 
 const MODE_LABELS: Record<string, string> = {
   stroke: 'Stroke Play', matchplay_individual: 'Match Play Individual',
@@ -21,18 +23,19 @@ const todayStr = () => {
 }
 
 export default function ArchivePage() {
+  const tralcan = useTralcan()
   const [rounds, setRounds] = useState<(Round & { course: Course })[]>([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    supabase.from('rounds').select('*, course:courses!course_id(*)')
+    scopeRounds(supabase.from('rounds').select('*, course:courses!course_id(*)'), tralcan)
       .order('date', { ascending: false }).order('created_at', { ascending: false }).limit(500)
       .then(({ data }) => {
         const today = todayStr()
         setRounds(((data || []) as any).filter((r: any) => r.date !== today))
         setLoading(false)
       })
-  }, [])
+  }, [tralcan])
 
   // Agrupar por fecha
   const groups: { date: string; items: (Round & { course: Course })[] }[] = []

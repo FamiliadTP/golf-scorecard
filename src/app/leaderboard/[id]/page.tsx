@@ -4,6 +4,8 @@ import { useEffect, useState, useCallback } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
 import TopBar from '@/components/TopBar'
+import { useTralcan } from '@/components/Site'
+import { belongsHere } from '@/lib/site'
 import { supabase, Round, RoundPlayer, Score, Hole, Course } from '@/lib/supabase'
 import {
   buildLeaderboardEntries, compareCountback, LeaderboardEntry,
@@ -29,6 +31,7 @@ function buildHoles(round: any, courseById: Record<string, Course>): Hole[] {
 
 export default function LeaderboardPage() {
   const { id } = useParams<{ id: string }>()
+  const tralcan = useTralcan()
   const [refRound, setRefRound] = useState<Round | null>(null)
   const [rows, setRows] = useState<Row[]>([])
   const [groups, setGroups] = useState<{ idx: number; roundId: string; names: string }[]>([])
@@ -39,7 +42,7 @@ export default function LeaderboardPage() {
   const load = useCallback(async () => {
     if (!id) return
     const { data: ref } = await supabase.from('rounds').select('*').eq('id', id).single()
-    if (!ref) { setLoading(false); return }
+    if (!ref || !belongsHere((ref as any).course_id, tralcan)) { setLoading(false); return }
     setRefRound(ref as any)
 
     // Cuartos/tríos que comparten la competencia: misma cancha + fecha + modalidad.
@@ -76,7 +79,7 @@ export default function LeaderboardPage() {
     setGroups(groupList)
     setUpdatedAt(new Date())
     setLoading(false)
-  }, [id])
+  }, [id, tralcan])
 
   useEffect(() => { load() }, [load])
   // Refresco en línea cada 20s.

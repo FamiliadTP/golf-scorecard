@@ -49,10 +49,10 @@ export function buildLoopRoundHoles(firstLoop: Hole[], secondLoop: Hole[]): Hole
   const s = [...secondLoop].sort((a, b) => a.hole_number - b.hole_number).slice(0, 9)
   const out: Hole[] = []
   f.forEach((h, i) => out.push({
-    id: `loop1-${i + 1}`, hole_number: i + 1, par: h.par, handicap: h.handicap * 2 - 1,
+    id: `loop1-${i + 1}`, hole_number: i + 1, par: h.par, handicap: h.handicap * 2 - 1, yards: h.yards,
   }))
   s.forEach((h, i) => out.push({
-    id: `loop2-${i + 1}`, hole_number: i + 10, par: h.par, handicap: h.handicap * 2,
+    id: `loop2-${i + 1}`, hole_number: i + 10, par: h.par, handicap: h.handicap * 2, yards: h.yards,
   }))
   return out
 }
